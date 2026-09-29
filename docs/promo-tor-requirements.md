@@ -145,7 +145,7 @@ A run reads the campaign's content, schedule, status, metrics, sales pace and pr
 - **reschedule** — a new time for a scheduled, unpublished item;
 - **rewrite** — a new version of an unpublished item's content, from promo-kit regenerate;
 - **pause** — hold a scheduled item.
-Proposals never target already-published items. The number of open proposals per campaign is capped (configurable). An open proposal expires when its proposed slot passes, when the content or schedule it was based on changes, or when an event fact it depends on changes (D4).
+Proposals never target already-published items. The number of open proposals per campaign is capped (configurable). An open proposal expires when its proposed slot passes, when the content or schedule it was based on changes, when an event fact it depends on changes (D4), or when the event is cancelled or sells out, or its items are cancelled (FR-6, FR-12). The sold-out replacement (FR-19) is raised after the sell-out and is not expired by it.
 
 **FR-18 — Proposal review.** Staff accept or reject each proposal through the API. Accepting a proposal applies it as the acting user: a proposal carrying content creates the new content version and records an approval bound to its hash in the same action (D2, FR-3); a reschedule or pause updates the schedule. The resulting item then follows the normal pipeline (FR-4, FR-5). Rejecting records an optional reason; rejection reasons are fed back to the agent on later runs for that organisation. Staff can also edit a proposal's content before accepting — the edited content is what is approved.
 
@@ -252,7 +252,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 - **EV-10 — No recipient PII.** No recipient personal data is accepted or stored — including in metrics intake. *(D5, NFR-4, FR-15)*
 - **EV-11 — Agent only proposes.** Nothing the campaign agent does, by any tool call, approves, publishes, schedules, cancels or edits an item; its only effects are proposals (and promo-kit regenerate calls). An open or rejected proposal never publishes. *(D9, NFR-8)*
 - **EV-12 — Acceptance is approval.** Accepting a proposal records an approval, by the acting user, bound to the hash of the exact content accepted (including staff edits); that content then satisfies EV-1 and EV-2 like any other approved item. *(FR-18, D2)*
-- **EV-13 — Stale proposals expire.** A proposal whose slot has passed, whose base content or schedule changed, or whose event facts changed cannot be accepted. *(FR-17, D4)*
+- **EV-13 — Stale proposals expire.** A proposal whose slot has passed, whose base content or schedule changed, whose event facts changed, or whose event was cancelled or sold out cannot be accepted — so no proposal can publish after cancellation (EV-5). *(FR-17, D4, FR-6, FR-12)*
 - **EV-14 — Agent failure is isolated.** An agent error, timeout or exhausted budget does not delay or block any approved item's publish. *(NFR-8)*
 
 **Agent evals.** The *quality* of proposals is not an invariant. It is measured by an offline eval set of campaign scenarios (e.g. slow sales, underperforming post, sell-out, healthy campaign where no proposal is the right answer) scored for relevance, timeliness and restraint. The eval set is a release gate for changes to the agent's prompt, tools or model, not a per-commit test.

@@ -70,7 +70,7 @@ what was (and was not) published.
 | EV-10 No recipient PII | no recipient personal data is accepted or stored, incl. metrics | D5, NFR-4, FR-15 |
 | EV-11 Agent only proposes | no agent action approves, publishes, schedules, cancels or edits | D9, NFR-8 |
 | EV-12 Acceptance is approval | accepting a proposal approves exactly the accepted content's hash | FR-18, D2 |
-| EV-13 Stale proposals expire | a stale proposal (slot passed, base or facts changed) can't be accepted | FR-17, D4 |
+| EV-13 Stale proposals expire | a stale proposal (slot passed, base/facts changed, cancelled or sold out) can't be accepted | FR-17, D4, FR-6, FR-12 |
 | EV-14 Agent failure is isolated | an agent error/timeout/budget stop never blocks a publish | NFR-8 |
 
 **Agent evals** are separate from the invariants: an offline scenario set scoring proposal quality
