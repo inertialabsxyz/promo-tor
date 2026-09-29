@@ -21,9 +21,9 @@ the repo is docs-only and there is nothing for `make check` to run.
 `make check` is the hard pre-commit gate — it runs lint, type-check, and tests. Run it before
 every commit. If it fails, diagnose and fix before continuing; never bypass it.
 
-**No test ever publishes to a real platform or sends a real email.** Channel adapters (X,
-Instagram, email provider, asset store) and promo-kit are faked or recorded; the clock is
-controlled. The suite must run offline.
+**No test ever publishes to a real platform, sends a real email or calls a real LLM.** Channel
+adapters (X, Instagram, email provider, asset store), promo-kit and the campaign agent's model are
+faked or recorded; the clock is controlled. The suite must run offline.
 
 ## Test mandate
 
@@ -33,8 +33,8 @@ adds behaviour without a test, or fixes a bug without a regression test, is inco
 
 The invariants in requirements §12 are load-bearing: they are how the "publish exactly what was
 approved, never twice, never stale" guarantee (D2, D4) is enforced. Any change that touches
-approval, the scheduler, the publish pipeline, event-change handling or a channel adapter
-**must** keep the relevant invariant test green — and add a new assertion when it introduces new
+approval, the scheduler, the publish pipeline, event-change handling, a channel adapter or the
+campaign agent **must** keep the relevant invariant test green — and add a new assertion when it introduces new
 behaviour.
 
 If a behaviour genuinely cannot be exercised without infrastructure that is unavailable in tests
@@ -67,7 +67,15 @@ what was (and was not) published.
 | EV-7 Schedule correctness | time-zone-aware publish times; grace window honoured | FR-4, NFR-2 |
 | EV-8 Channel constraints | each adapter receives content within platform limits/formats | FR-9, FR-11 |
 | EV-9 Secrets stay secret | tokens/keys never appear in responses or logs | NFR-3 |
-| EV-10 No recipient PII | no recipient personal data is accepted or stored | D5, NFR-4 |
+| EV-10 No recipient PII | no recipient personal data is accepted or stored, incl. metrics | D5, NFR-4, FR-15 |
+| EV-11 Agent only proposes | no agent action approves, publishes, schedules, cancels or edits | D9, NFR-8 |
+| EV-12 Acceptance is approval | accepting a proposal approves exactly the accepted content's hash | FR-18, D2 |
+| EV-13 Stale proposals expire | a stale proposal (slot passed, base or facts changed) can't be accepted | FR-17, D4 |
+| EV-14 Agent failure is isolated | an agent error/timeout/budget stop never blocks a publish | NFR-8 |
+
+**Agent evals** are separate from the invariants: an offline scenario set scoring proposal quality
+(requirements §12). Run it before merging any change to the agent's prompt, tools or model; it is
+not part of `make check`.
 
 ## What to test at each layer
 
@@ -79,6 +87,8 @@ what was (and was not) published.
 | Event-change handling | Integration + invariant | EV-4, EV-5 |
 | Scheduler + publish pipeline | Invariant with controlled clock and fake channels | EV-1, EV-6, EV-7 |
 | Channel adapters | Unit/integration against recorded platform responses | EV-8 |
+| Campaign agent | Invariant with a fake model scripted to attempt every tool | EV-11, EV-14 |
+| Proposal review | Integration + invariant | EV-12, EV-13 |
 
 ## Lint & types
 
