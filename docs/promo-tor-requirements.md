@@ -109,7 +109,7 @@ promo-tor runs an LLM-backed campaign agent that reviews each live campaign agai
 
 **FR-4 — Schedule.** Social variants are scheduled against the event date using configurable default offsets per variant (announce, mid-cycle, last-call); staff can override any slot. The landing page and email can be scheduled or published immediately. All times are stored with an explicit time zone.
 
-**FR-5 — Publish.** At its scheduled time, each item is published only if it holds a valid approval whose hash matches its current content. Publishing is idempotent: a retry after a timeout or crash never produces a duplicate post or send. Each item carries a status: `draft`, `approved`, `scheduled`, `publishing`, `published`, `failed`, `cancelled`, `needs_reapproval`.
+**FR-5 — Publish.** At its scheduled time, each item is published only if it holds a valid approval whose hash matches its current content. Publishing is idempotent: a retry after a timeout or crash never produces a duplicate post or send. Each item carries a status: `draft`, `approved`, `scheduled`, `publishing`, `published`, `failed`, `cancelled`, `needs_reapproval`, `paused`. A `paused` item holds its approval but is not published until staff resume or cancel it (FR-6, FR-17).
 
 **FR-6 — Event changes.** The host notifies promo-tor of changes to an event (D4):
 - a changed fact voids approvals of unpublished dependent items and sets them to `needs_reapproval`;
