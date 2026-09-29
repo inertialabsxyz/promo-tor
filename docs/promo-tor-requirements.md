@@ -1,7 +1,7 @@
 # Promo-tor — Requirements
 
 **Project:** promo-tor
-**Version:** 0.1 (draft)
+**Version:** 0.2 (draft)
 **Date:** 2026-09-29
 **Owner:** Andy (Forward Deployed Engineer)
 
@@ -15,6 +15,8 @@ A small culture centre runs a custom, self-owned online ticket system (Node/JS).
 
 That leaves the last mile manual: staff copy and paste each approved asset into Instagram, X, an email tool and something that can host a landing page, and must remember to post the mid-cycle and last-call variants at the right time. **promo-tor** closes that gap. It takes a promo kit through review and approval and then **publishes the approved assets automatically, on schedule**, to the social channels, the email provider and a temporarily hosted landing page — keeping the state that promo-kit deliberately does not.
 
+Approval is not the end of a campaign's life. Sales can lag, a post can underperform, an event can sell out — and today noticing and reacting to that is another manual job. promo-tor's **campaign agent** watches how each live campaign is doing and **proposes** adjustments — an extra post, a new time, a rewritten variant, a sold-out replacement — for staff to accept or reject. It never publishes anything on its own (D2, D9).
+
 ---
 
 ## 2. Goals
@@ -23,6 +25,7 @@ That leaves the last mile manual: staff copy and paste each approved asset into 
 - Deliver the full campaign cadence (announce → mid-cycle → last-call) from a single approval session.
 - Guarantee that what is published is exactly what a human approved, and that nothing goes out that is stale or wrong.
 - Start embedded in the ticket system, but be usable without it later (D3).
+- Keep a campaign working after approval: watch how it performs and propose adjustments, so staff react to results without having to watch for them (D9).
 
 ### Non-goals (v1)
 
@@ -30,7 +33,8 @@ That leaves the last mile manual: staff copy and paste each approved asset into 
 - Not a CRM, audience store or segmentation engine — the email audience stays with the host and the email provider (D5).
 - Not an email delivery system — delivery, deliverability and unsubscribe handling belong to the email provider.
 - Not a general-purpose social media manager — it publishes event promotion only.
-- Not autonomous in its *decisions* — it acts only on content a human has approved (D2).
+- Not autonomous in its *decisions* — it acts only on content a human has approved (D2). The campaign agent proposes; only a human accepts (D9).
+- Not an analytics product — metrics are collected only as the campaign agent's inputs and for status reporting.
 
 ---
 
@@ -46,13 +50,17 @@ That leaves the last mile manual: staff copy and paste each approved asset into 
 - Hosting posters and landing pages at public URLs, with expiry.
 - Reacting to event changes and cancellations reported by the host.
 - Status reporting back to the host.
+- Collecting aggregate campaign metrics: post metrics from X and Instagram, aggregate email stats from the provider, and ticket sales pace from the host.
+- A campaign agent that reviews live campaigns on a schedule and on events, and raises proposals for staff to accept or reject.
 
 ### Out of scope (v1)
 
 - A standalone user interface and user accounts (Phase B — see §13).
 - Multi-tenant self-service onboarding and billing.
 - Paid promotion / ad campaigns.
-- Analytics beyond publish status and platform post links.
+- Analytics dashboards and reporting beyond publish status, platform post links, and the aggregate metrics the campaign agent uses.
+- Recipient-level metrics of any kind (per-recipient opens, clicks or identities) (D5).
+- Any agent action that takes effect without a human accepting it — auto-accept, auto-publish, auto-cancel.
 - Additional channels (Facebook, TikTok, Stories sizes) — the channel adapter design must allow them, but none ship in v1.
 
 ---
@@ -86,6 +94,9 @@ Built in **Python** for consistency with promo-kit and the team's other projects
 **D8 — Channel delivery order.**
 Channels ship in this order: **landing page → email → X → Instagram**. Landing pages need no third-party approval; Instagram ships last because it has the most platform prerequisites (§9).
 
+**D9 — A campaign agent that proposes, never decides.**
+promo-tor runs an LLM-backed campaign agent that reviews each live campaign against its metrics and sales pace and raises **proposals**. The agent sits entirely upstream of the approval gate: its only effect is to create proposals. It cannot approve, publish, schedule, cancel or edit an item, and every proposal takes effect only when a human accepts it. Accepting a proposal that carries content *is* the approval of that content — bound to its hash exactly as in D2 — so staff act once, not twice. New or rewritten content is produced by promo-kit's regenerate endpoint with a steering hint written by the agent; promo-tor still does not generate marketing copy itself. The agent lives in promo-tor rather than promo-kit because it needs state over time (metrics, schedule, history of accepted and rejected proposals), which promo-kit deliberately does not hold (promo-kit D1). An agent failure never affects publishing of already-approved items. *(Alternative: an agent that acts directly within guardrails — rejected; it would break D2 and the "exactly what a human approved" guarantee.)*
+
 ---
 
 ## 5. Functional requirements
@@ -103,10 +114,10 @@ Channels ship in this order: **landing page → email → X → Instagram**. Lan
 **FR-6 — Event changes.** The host notifies promo-tor of changes to an event (D4):
 - a changed fact voids approvals of unpublished dependent items and sets them to `needs_reapproval`;
 - a cancelled event cancels every unpublished item and replaces or withdraws the landing page;
-- a sold-out event pauses pending items and notifies the host.
+- a sold-out event pauses pending items, notifies the host, and triggers the campaign agent to propose a sold-out replacement (FR-19).
 Already-published items are never edited or deleted automatically; the host is notified so staff can decide.
 
-**FR-7 — Connect channels.** An organisation connects each channel once via the platform's OAuth flow (Instagram, X) or an API key (email provider). Tokens are stored encrypted, refreshed automatically, and can be disconnected. An expired or revoked connection fails the affected items with a clear status rather than silently dropping them.
+**FR-7 — Connect channels.** An organisation connects each channel once via the platform's OAuth flow (Instagram, X) or an API key (email provider). Connections request the read scopes needed for post metrics (FR-15) alongside publishing scopes. Tokens are stored encrypted, refreshed automatically, and can be disconnected. An expired or revoked connection fails the affected items with a clear status rather than silently dropping them.
 
 **FR-8 — Landing page hosting.** An approved landing page is rendered to static HTML (including the `Event` JSON-LD) and published to a public URL. It expires a configurable period after the event, after which it is removed or replaced with an "event has ended" page.
 
@@ -118,9 +129,27 @@ Already-published items are never edited or deleted automatically; the host is n
 
 **FR-12 — Kill switch.** Staff can cancel all pending items for an event or for the whole organisation in one action.
 
-**FR-13 — Host notifications.** promo-tor notifies the host (outbound webhook) when an item is published, fails, or needs re-approval.
+**FR-13 — Host notifications.** promo-tor notifies the host (outbound webhook) when an item is published, fails, or needs re-approval, and when a proposal is created or expires.
 
-**FR-14 — Audit trail.** Every approval, publish, failure and cancellation is recorded with who/what triggered it and when. The record is queryable via the API.
+**FR-14 — Audit trail.** Every approval, publish, failure and cancellation — and every agent run, proposal, acceptance and rejection — is recorded with who/what triggered it and when. The record is queryable via the API.
+
+**FR-15 — Metrics intake.** promo-tor collects aggregate metrics for each live campaign: per-post metrics from X and Instagram (e.g. impressions, engagements), aggregate email stats from the provider (e.g. opens, clicks), and ticket sales pace pushed by the host through the event interface (aggregate counts only). Metrics are stored as time series per campaign item. No recipient-level data is requested or stored (D5).
+
+**FR-16 — Agent triggers.** The campaign agent reviews a live campaign:
+- on a schedule — a configurable cadence per active campaign (e.g. daily);
+- on events — a configurable time after an item is published, a sales-pace change or milestone reported by the host, a sold-out notification, and a failed publish.
+A run reads the campaign's content, schedule, status, metrics, sales pace and proposal history, and produces zero or more proposals. Producing no proposal is a valid and expected outcome.
+
+**FR-17 — Proposals.** A proposal is an API resource attached to a campaign, with: a kind, the proposed change, the agent's rationale, the metrics it relied on, and a status (`open`, `accepted`, `rejected`, `expired`). v1 kinds:
+- **new post** — an additional social post, with content from promo-kit regenerate and a proposed slot;
+- **reschedule** — a new time for a scheduled, unpublished item;
+- **rewrite** — a new version of an unpublished item's content, from promo-kit regenerate;
+- **pause** — hold a scheduled item.
+Proposals never target already-published items. The number of open proposals per campaign is capped (configurable). An open proposal expires when its proposed slot passes, when the content or schedule it was based on changes, or when an event fact it depends on changes (D4).
+
+**FR-18 — Proposal review.** Staff accept or reject each proposal through the API. Accepting a proposal applies it as the acting user: a proposal carrying content creates the new content version and records an approval bound to its hash in the same action (D2, FR-3); a reschedule or pause updates the schedule. The resulting item then follows the normal pipeline (FR-4, FR-5). Rejecting records an optional reason; rejection reasons are fed back to the agent on later runs for that organisation. Staff can also edit a proposal's content before accepting — the edited content is what is approved.
+
+**FR-19 — Sold-out replacement.** On a sold-out notification the pending items are paused (FR-6) and the agent proposes a replacement for the paused last-call — a "sold out / join the waitlist" post, generated through promo-kit — for staff to accept. Accepting it approves and schedules the replacement; the paused original is cancelled.
 
 ---
 
@@ -134,11 +163,13 @@ Already-published items are never edited or deleted automatically; the host is n
 
 **NFR-4 — Data minimisation.** No recipient personal data is stored (D5). Staff identity is stored only as the actor reference supplied by the host.
 
-**NFR-5 — Observability.** Structured logs and metrics: items scheduled/published/failed per channel, publish latency against the scheduled time, token refresh failures.
+**NFR-5 — Observability.** Structured logs and metrics: items scheduled/published/failed per channel, publish latency against the scheduled time, token refresh failures, agent runs and failures, proposals created/accepted/rejected/expired, and agent LLM usage and cost.
 
-**NFR-6 — Configurable.** Default schedule offsets, landing page expiry, enabled channels, email provider, asset store and promo-kit endpoint are configuration, not code.
+**NFR-6 — Configurable.** Default schedule offsets, landing page expiry, enabled channels, email provider, asset store, promo-kit endpoint, and the campaign agent (enabled, model, run cadence, event triggers, open-proposal cap, metrics refresh cadence) are configuration, not code.
 
 **NFR-7 — Portability.** Runs as a containerised Python service (D7), deployable independently of the host and of promo-kit.
+
+**NFR-8 — Bounded agent.** Each agent run has a time limit and a token/cost budget; the agent's tools are an allow-list of read operations plus "create proposal" and "call promo-kit regenerate". Agent runs are isolated from the publish pipeline — an agent failure, timeout or budget exhaustion is logged and never delays or blocks publishing.
 
 ---
 
@@ -150,14 +181,17 @@ Already-published items are never edited or deleted automatically; the host is n
 - *As centre staff,* I want the event to have a shareable landing page without asking anyone to build one.
 - *As the host system,* I want to drive promo-tor entirely through its API so its UI can live inside mine for now.
 - *As the centre,* I want to connect our Instagram and X accounts once, not re-enter credentials per event.
+- *As centre staff,* if an event is selling slowly, I want to be told and handed a ready-to-approve fix, not a chart.
+- *As centre staff,* when an event sells out, I want the last-call replaced with a "sold out" message I can approve in one click.
+- *As centre staff,* I want the agent to learn from what I reject, so it stops suggesting things we don't do.
 
 ---
 
 ## 8. Inputs and outputs (summary)
 
-**Inputs:** an event (promo-kit's input fields plus a host event reference); event-change notifications; edits, approvals and schedule overrides from the host UI; channel connections; an email provider list ID.
+**Inputs:** an event (promo-kit's input fields plus a host event reference); event-change notifications; ticket sales pace (aggregate); edits, approvals, schedule overrides and proposal accept/reject decisions from the host UI; channel connections; an email provider list ID; aggregate metrics from X, Instagram and the email provider.
 
-**Outputs:** a campaign with per-item content versions, approvals, schedule and status; published posts, emails and landing pages; outbound webhooks and an audit trail.
+**Outputs:** a campaign with per-item content versions, approvals, schedule and status; published posts, emails and landing pages; agent proposals with rationale; outbound webhooks and an audit trail.
 
 ---
 
@@ -169,6 +203,9 @@ Already-published items are never edited or deleted automatically; the host is n
 - X posting requires a paid API access tier at any meaningful volume; the cost is acceptable. *(To be confirmed against current pricing.)*
 - The host keeps its mailing list synced to the email provider with marketing consent recorded.
 - Event volume is low; a single instance with a small database is sufficient.
+- X and Instagram expose per-post metrics to the connected account with read scopes; X metrics access fits within the paid tier assumed above. *(To be confirmed.)*
+- The host can push aggregate ticket sales (e.g. tickets sold and capacity) through the event interface.
+- LLM cost per agent run is small at this event volume; the budget in NFR-8 is a safety bound, not a constraint on normal use.
 
 ---
 
@@ -179,8 +216,12 @@ Already-published items are never edited or deleted automatically; the host is n
 3. **Asset store and landing page domain** — which object store/CDN, and should landing pages live under a subdomain of the centre's own site?
 4. **Landing page expiry** — how long after the event, and removed or replaced with an "event has ended" page?
 5. **Default schedule offsets** — e.g. announce at creation, mid-cycle at the halfway point, last-call 48h before?
-6. **Sold-out behaviour** — pause the last-call, or replace it with a "sold out / join the waitlist" message (which would need a new approval)?
-7. **Approval roles** — can any staff member approve, or only designated roles? (In Phase A the host decides and passes the actor.)
+6. ~~**Sold-out behaviour**~~ — *resolved:* pending items pause and the campaign agent proposes a "sold out / join the waitlist" replacement for approval (FR-6, FR-19).
+7. **Approval roles** — can any staff member approve, or only designated roles? (In Phase A the host decides and passes the actor.) The same rule applies to accepting proposals.
+8. **Agent model** — which LLM provider and model runs the campaign agent, and does it share promo-kit's provider configuration?
+9. **Agent triggers and cadence** — default run cadence, how long after publish to review a post, and which sales-pace changes count as a trigger.
+10. **Sales pace signal** — what exactly the host sends (tickets sold, capacity, revenue?) and how often.
+11. **Proposal notifications** — is the host webhook enough, or should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
 
 ---
 
@@ -190,12 +231,14 @@ Already-published items are never edited or deleted automatically; the host is n
 - Staff time from promo kit to fully scheduled campaign (target: one review session, < 15 minutes).
 - Zero published items that differ from their approved content, or that went out after a fact change voided them.
 - Publish failures per channel, and time to recovery.
+- Proposal acceptance rate, and the share of proposals that expire unreviewed (a high rate means proposals are noise or badly timed).
+- For accepted proposals, the change in sales pace and engagement afterwards (directional, not causal).
 
 ---
 
 ## 12. Verification
 
-promo-tor has no generative output of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters and the clock faked; no test publishes to a real platform.
+promo-tor generates no marketing copy of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters, the clock and the agent's LLM faked; no test publishes to a real platform or calls a real model.
 
 - **EV-1 — No publish without approval.** An item without a valid approval is never sent to a channel. *(FR-3, FR-5, D2)*
 - **EV-2 — Approved bytes only.** The content sent to a channel hashes to the approved hash. *(D2)*
@@ -206,7 +249,13 @@ promo-tor has no generative output of its own — quality of content is promo-ki
 - **EV-7 — Schedule correctness.** Items publish at their scheduled time (time-zone aware), and missed slots honour the grace window. *(FR-4, NFR-2)*
 - **EV-8 — Channel constraints.** Content sent to each adapter meets that platform's limits and formats (e.g. JPEG at a public URL for Instagram). *(FR-9, FR-11)*
 - **EV-9 — Secrets stay secret.** Channel tokens and provider keys never appear in API responses or logs. *(NFR-3)*
-- **EV-10 — No recipient PII.** No recipient personal data is accepted or stored. *(D5, NFR-4)*
+- **EV-10 — No recipient PII.** No recipient personal data is accepted or stored — including in metrics intake. *(D5, NFR-4, FR-15)*
+- **EV-11 — Agent only proposes.** Nothing the campaign agent does, by any tool call, approves, publishes, schedules, cancels or edits an item; its only effects are proposals (and promo-kit regenerate calls). An open or rejected proposal never publishes. *(D9, NFR-8)*
+- **EV-12 — Acceptance is approval.** Accepting a proposal records an approval, by the acting user, bound to the hash of the exact content accepted (including staff edits); that content then satisfies EV-1 and EV-2 like any other approved item. *(FR-18, D2)*
+- **EV-13 — Stale proposals expire.** A proposal whose slot has passed, whose base content or schedule changed, or whose event facts changed cannot be accepted. *(FR-17, D4)*
+- **EV-14 — Agent failure is isolated.** An agent error, timeout or exhausted budget does not delay or block any approved item's publish. *(NFR-8)*
+
+**Agent evals.** The *quality* of proposals is not an invariant. It is measured by an offline eval set of campaign scenarios (e.g. slow sales, underperforming post, sell-out, healthy campaign where no proposal is the right answer) scored for relevance, timeliness and restraint. The eval set is a release gate for changes to the agent's prompt, tools or model, not a per-commit test.
 
 ---
 
@@ -220,5 +269,6 @@ promo-tor has no generative output of its own — quality of content is promo-ki
 4. Email (FR-10).
 5. X (FR-7, FR-11).
 6. Instagram (FR-7, FR-11).
+7. Campaign agent: metrics intake (FR-15), agent triggers and runs (FR-16), proposals and review (FR-17, FR-18), sold-out replacement (FR-19), agent evals. Depends on the scheduler (A.2) and at least one live channel; channel metrics are added per channel as each ships.
 
 **Phase B — Standalone.** promo-tor's own UI and login, manual/generic event entry, multi-organisation onboarding, and Meta app review for third-party accounts.
