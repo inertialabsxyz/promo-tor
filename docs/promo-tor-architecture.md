@@ -336,8 +336,9 @@ Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`,
 1. **Claim.** Select items with status `scheduled` and `scheduled_at <= now`, using
    `FOR UPDATE SKIP LOCKED`.
 2. **Gate.** If `now - scheduled_at` exceeds the grace window → `failed` (`missed_slot`). If
-   the approval is not valid → `failed` (`approval_invalid`). Re-check that the event is
-   `active` and the campaign is not cancelled.
+   the approval is not valid → `failed` (`approval_invalid`). Re-check that neither the event
+   nor the campaign is `cancelled`. A `sold_out` event does not block publishing: sell-out
+   pauses the pending items (§8.1), and the sold-out replacement (§14.4) must still publish.
 3. **Mark.** Set `publishing`, insert a `publish_attempts` row with
    `idempotency_key = "<item id>:<version id>"`, commit.
 4. **Send.** Recompute the content hash, confirm it equals the approval's hash, and call
