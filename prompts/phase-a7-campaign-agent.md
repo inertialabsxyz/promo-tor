@@ -67,7 +67,8 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
    valid outcome, the proposal kinds, the organisation's past rejection reasons, and the
    sold-out instruction (FR-19).
 7. `agent/runner.py` — the bounded loop, with the turn, token and time limits from `Settings`,
-   recording the outcome and token use on the `agent_runs` row.
+   recording the outcome and token use on the `agent_runs` row and an audit entry for every
+   run (FR-14).
 8. `agent/triggers.py` — `enqueue` and `run_due` for the five triggers in architecture §14.2.
    Nothing runs when `Settings.agent_enabled` is false.
 9. Metrics for agent runs, proposals by outcome and tokens used (NFR-5).

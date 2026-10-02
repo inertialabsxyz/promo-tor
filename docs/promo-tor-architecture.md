@@ -137,7 +137,8 @@ Alembic migration and updates this document in the same PR.
 ### 3.2 Import rules
 
 - `agent/` imports only `agent/`, `metrics/` read functions, `proposals/` (`create` only),
-  `promokit/`, `schemas/`, `db/`, `config`, `clock`. It never imports `approvals/`,
+  `promokit/`, `audit/`, `observability`, `schemas/`, `db/`, `config`, `clock`. It never
+  imports `approvals/`,
   `scheduler/`, `publisher/` or `channels/`. A test enforces this (EV-11).
 - `channels/*` never import `approvals/`, `scheduler/` or `publisher/`.
 - Only `publisher/pipeline.py` calls `ChannelAdapter.publish`.
