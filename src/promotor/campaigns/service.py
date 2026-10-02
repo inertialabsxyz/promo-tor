@@ -173,7 +173,11 @@ def validate_content(kind: str, platform: str | None, content: Mapping[str, Any]
         model = content_model(kind, platform).model_validate(dict(content))
     except ValidationError as exc:
         raise InvalidContent(details=_error_details(exc)) from None
-    normalised: dict[str, Any] = hashing.normalise(model.model_dump(mode="json"))
+    try:
+        normalised: dict[str, Any] = hashing.normalise(model.model_dump(mode="json"))
+    except ValueError:
+        # Two keys of a free-form object (the JSON-LD) are the same string once normalised.
+        raise InvalidContent(details="two keys are identical after Unicode normalisation") from None
     return normalised
 
 

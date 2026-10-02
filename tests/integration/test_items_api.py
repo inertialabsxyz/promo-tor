@@ -89,6 +89,20 @@ async def test_editing_keeps_the_fields_promotor_owns(
     assert content["template_version"] == landing["content"]["template_version"]
 
 
+async def test_json_ld_keys_that_collide_once_normalised_are_a_400(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
+) -> None:
+    landing = find_item(campaign, "landing")
+    # "é" precomposed and "e" + combining accent: one key after NFC normalisation.
+    json_ld = {"\u00e9": 1, "e\u0301": 2}
+    content = {**landing["content"], "json_ld": json_ld}
+    del content["poster_sha256"], content["template_version"]
+    response = await _edit(client, org, landing, content)
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_content"
+    assert (await get_item(client, org, landing["id"]))["version_no"] == 1
+
+
 @pytest.mark.parametrize(
     "content",
     [
