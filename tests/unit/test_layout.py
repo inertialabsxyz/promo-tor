@@ -12,8 +12,9 @@ A1_MODULES = (
     "config.py", "clock.py", "hashing.py", "observability.py", "auth.py", "admin.py",
     "worker.py", "runtime.py", "schemas", "db", "api/app.py", "api/deps.py", "api/errors.py",
     "api/routes/campaigns.py", "api/routes/items.py", "api/routes/events.py",
-    "api/routes/audit.py", "api/routes/health.py", "promokit", "campaigns", "approvals",
-    "events", "audit", "webhooks", "channels/base.py", "channels/registry.py",
+    "api/routes/audit.py", "api/routes/health.py", "api/routes/blobs.py", "promokit",
+    "campaigns", "approvals", "events", "audit", "webhooks", "channels/base.py",
+    "channels/registry.py",
 )  # fmt: skip
 
 
@@ -32,7 +33,8 @@ def test_every_architecture_file_exists() -> None:
         "worker.py", "schemas/__init__.py", "db/models.py", "db/session.py",
         "db/migrations/env.py", "api/app.py", "api/deps.py", "api/errors.py",
         "api/routes/campaigns.py", "api/routes/items.py", "api/routes/events.py",
-        "api/routes/audit.py", "api/routes/health.py", "api/routes/schedule.py",
+        "api/routes/audit.py", "api/routes/health.py", "api/routes/blobs.py",
+        "api/routes/schedule.py",
         "api/routes/connections.py", "api/routes/sales.py", "api/routes/proposals.py",
         "promokit/client.py", "campaigns/service.py", "campaigns/lifecycle.py",
         "approvals/service.py", "events/service.py", "audit/service.py",

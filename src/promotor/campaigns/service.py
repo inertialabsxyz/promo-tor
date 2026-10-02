@@ -327,6 +327,30 @@ async def poster_sha256(session: AsyncSession, campaign_id: uuid.UUID) -> str | 
     return content["sha256"] if content else None
 
 
+async def get_poster_blob(session: AsyncSession, organisation_id: uuid.UUID, sha256: str) -> Blob:
+    """The image with this hash, if it is — or was — the poster of one of the organisation's
+    campaigns. `blobs` is shared storage keyed by content hash, so the organisation check is on
+    the poster versions that reference it."""
+    blob = await session.scalar(
+        select(Blob)
+        .where(Blob.sha256 == sha256)
+        .where(
+            select(ContentVersion.id)
+            .join(CampaignItem, CampaignItem.id == ContentVersion.item_id)
+            .join(Campaign, Campaign.id == CampaignItem.campaign_id)
+            .where(
+                Campaign.organisation_id == organisation_id,
+                CampaignItem.kind == ItemKind.POSTER.value,
+                ContentVersion.content["sha256"].astext == sha256,
+            )
+            .exists()
+        )
+    )
+    if blob is None:
+        raise NotFound("blob_not_found", {"sha256": sha256})
+    return blob
+
+
 # --- Create (FR-1) ----------------------------------------------------------------------------
 
 

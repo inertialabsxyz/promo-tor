@@ -20,6 +20,7 @@ PATHS = {
     ("get", "/v1/campaigns/{campaign_id}"),
     ("get", "/v1/items/{item_id}"),
     ("get", "/v1/items/{item_id}/versions"),
+    ("get", "/v1/blobs/{sha256}"),
     ("put", "/v1/items/{item_id}/content"),
     ("post", "/v1/campaigns/{campaign_id}/assets/{asset}/regenerate"),
     ("post", "/v1/items/{item_id}/approve"),

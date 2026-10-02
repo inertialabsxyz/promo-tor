@@ -16,6 +16,7 @@ from promotor import __version__
 from promotor.api.errors import install_error_handlers
 from promotor.api.routes import (
     audit,
+    blobs,
     campaigns,
     connections,
     events,
@@ -38,6 +39,7 @@ log = structlog.get_logger(__name__)
 V1_ROUTERS = (
     campaigns.router,
     items.router,
+    blobs.router,
     events.router,
     audit.router,
     schedule.router,
