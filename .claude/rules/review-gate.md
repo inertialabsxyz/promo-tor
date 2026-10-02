@@ -1,12 +1,12 @@
 # Review Gate
 
-After completing a feature or bug fix — before opening a PR — the implementation agent **must** spawn a review agent to verify the work against the source requirements. This is a hard gate, equivalent to `make check`.
+After completing a feature, bug fix or spec change — before opening a PR — the implementation agent **must** spawn a review agent to verify the work against the source requirements. This is a hard gate, equivalent to `make check`.
 
 ## When to trigger
 
 Spawn the review agent once:
 - All implementation commits are done
-- `make check` passes on the current branch
+- `make check` passes on the current branch (not applicable to docs-only changes — see below)
 - You are about to open the PR
 
 ## How to spawn the review agent
@@ -39,9 +39,12 @@ Read the requirements from: docs/promo-tor-requirements.md, section "<FR-N / EV-
 2. Read each changed file
 3. For every requirement in that section, verify it is fully implemented
 4. For any gap found: fix it, then run `make check` to confirm it passes
-5. If the change touches approval, the scheduler, the publish pipeline, event-change handling or
-   a channel adapter, confirm the relevant invariant test (EV-N, requirements §12) exists and is green
-6. If you made any fixes, commit each one with: fix(scope): <description>
+5. If the change touches approval, the scheduler, the publish pipeline, event-change handling,
+   a channel adapter or the campaign agent, confirm the relevant invariant test (EV-N,
+   requirements §12) exists and is green
+6. If the change touches the campaign agent's prompt, tools or model, confirm the agent eval set
+   (requirements §12) was run and report its result
+7. If you made any fixes, commit each one with: fix(scope): <description>
 
 Do not refactor, rename, or improve code beyond what the requirements specify.
 Do not add features that are not in the requirements section.
@@ -65,6 +68,7 @@ Return a structured markdown report using exactly this format:
 ### Quality Gate
 `make check`: PASS / FAIL
 Invariants (EV-N): PASS / FAIL / N/A
+Agent evals: PASS / FAIL / N/A
 """
 })
 ```
@@ -80,6 +84,18 @@ Capture the review agent's returned report — you will need it for the PR comme
 - No spec-required behaviour is silently skipped or stubbed
 - Every new behaviour has at least one test; every bug fix has a regression test that would have caught it
 - Publishing invariants are preserved (no publish without a valid approval, approved bytes only, fact changes void approvals, idempotent publishing, no secrets or recipient PII exposed)
+- The campaign agent stays upstream of the approval gate (it only proposes; accepting a proposal is an approval bound to the content hash; stale proposals cannot be accepted; an agent failure never blocks a publish)
+
+## Docs-only and spec changes
+
+A change to `docs/`, `CLAUDE.md` or `.claude/` goes through the same gate with the task adapted:
+
+- Replace steps 2–6 with: read the diff, then check the change is internally consistent and
+  consistent with the existing decisions (D-N), requirements (FR-N / NFR-N) and invariants (EV-N);
+  that every new requirement has a verification (an invariant or an eval) and a delivery phase
+  (§13); and that `CLAUDE.md`, `.claude/rules/` and `README.md` still agree with the spec.
+- Fixes are committed as `docs(scope): <description>`.
+- Report `make check`, invariants and agent evals as `N/A (docs-only)`.
 
 The review agent does **not** open the PR. Once it reports back, proceed to open the draft PR.
 </content>

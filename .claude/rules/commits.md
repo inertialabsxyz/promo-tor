@@ -10,6 +10,7 @@
 - `type` — `feat`, `fix`, `refactor`, `test`, `docs`, `chore`
 - `scope` — the package or module. Common scopes:
   - App layers: `api`, `store`, `approvals`, `scheduler`, `publisher`, `config`
+  - Campaign agent: `agent`, `proposals`, `metrics`, `evals`
   - Integrations: `promokit`, `webhooks`, `hosting`
   - Channels: `landing`, `email`, `x`, `instagram`
   - Cross-cutting: `schemas`, `auth`, `invariants`, `tests`, `docs`, `repo`, `ci`
@@ -19,8 +20,13 @@
 feat(approvals): bind each approval to the approved content hash
 fix(scheduler): skip items whose approval was voided after scheduling
 feat(webhooks): void dependent approvals on event fact change
+feat(proposals): expire open proposals when the event is cancelled
 test(invariants): assert a publish retry never double-posts
 docs(repo): document the campaign item status lifecycle
 ```
 
 **Scope:** One logical change per commit. Don't bundle unrelated fixes.
+
+**Branches:** Work on a branch, never directly on `main`. Name it `type/short-name`
+(e.g. `feat/scheduler-grace-window`, `docs/campaign-agent`); phased builds use
+`feat/phase-<id>-<short-name>` with the phase ID from requirements §13 (e.g. `feat/phase-a2-scheduler`).
