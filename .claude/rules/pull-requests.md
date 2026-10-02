@@ -2,7 +2,9 @@
 
 When all commits on a branch are done, `make check` passes, and the review agent has reported back, push and open a PR automatically.
 
-`make check` includes the invariant tests (requirements §12). For any change touching approval, the scheduler, the publish pipeline, event-change handling or a channel adapter, confirm the relevant invariant (EV-N) is covered and green before opening the PR.
+`make check` includes the invariant tests (requirements §12). For any change touching approval, the scheduler, the publish pipeline, event-change handling, a channel adapter or the campaign agent, confirm the relevant invariant (EV-N) is covered and green before opening the PR. For a change to the agent's prompt, tools or model, also run the agent eval set (requirements §12) and state the result in the PR body.
+
+Until the Makefile exists (Phase A.1), PRs are docs-only and `make check` does not apply; the review gate still does.
 
 - **Target:** always `main`
 - **State:** always open as **draft**

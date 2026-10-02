@@ -1,4 +1,4 @@
-# Agent Prompts — [Project Name]
+# Agent Prompts — promo-tor
 
 <!-- ============================================================
 HOW TO USE THIS TEMPLATE
@@ -8,19 +8,21 @@ This file is a scaffold for creating self-contained agent briefs
 for a phased implementation project. Each step in this file becomes
 a prompt handed directly to a Claude Code agent.
 
-TO GENERATE THE FILLED-IN VERSION FOR YOUR PROJECT:
+TO GENERATE THE FILLED-IN VERSION FOR PROMO-TOR:
 
-  Spawn an agent with the following prompt (substituting your
-  project's planning doc path):
+  Spawn an agent with the following prompt:
 
   ---
-  You are generating an agent-prompts.md file for a new project.
+  You are generating the phased agent prompts for promo-tor.
 
-  Read the full specification in `planning/<spec-file>.md` and
-  use it to produce a completed version of the template at
-  `~/.claude/templates/agent-prompts.md`.
+  Read the full specification in `docs/promo-tor-requirements.md`
+  and decompose it following the methodology in
+  `.claude/templates/agent-coordination.md`, using
+  `.claude/templates/agent-prompts.md` as the shape of each step.
 
-  Save the result to `planning/agent-prompts.md` in this project.
+  Save the result as a `prompts/` folder: `prompts/README.md`
+  (the sequencing overview) plus one file per phase. Do not
+  produce a single combined file.
 
   Rules for filling in the template:
   1. Identify all implementation phases in the spec.
@@ -31,7 +33,7 @@ TO GENERATE THE FILLED-IN VERSION FOR YOUR PROJECT:
      - Branch name
      - Context: what is already built when this agent starts
      - Task: numbered steps matching the spec, referencing the
-       exact section of the planning doc
+       exact section of the requirements
      - Do Not Touch: files/modules owned by other phases
      - Verification: concrete commands and expected output
   4. Add a stub pattern to the earliest phase that adds empty
@@ -41,8 +43,10 @@ TO GENERATE THE FILLED-IN VERSION FOR YOUR PROJECT:
      All context must be self-contained within its own step.
   6. Use the project's actual file paths, module names, and
      technology stack — do not use generic placeholders.
-  7. Follow the branch naming convention from the project's
-     CLAUDE.md if one exists.
+  7. Follow the branch naming convention in
+     `.claude/rules/commits.md`, and use the phase IDs from
+     requirements §13 (A.1–A.7) in place of the generic
+     "Phase 1 / 2a / 2b / 3" used below.
 
   Do not invent features not in the spec. If the spec is
   ambiguous about ordering, prefer sequential over parallel —
@@ -57,8 +61,9 @@ PRINCIPLES BEHIND THE FORMAT:
   - Boundary protection: "Do Not Touch" lists prevent agents
     from accidentally breaking each other's work.
   - Stubs first: the first phase adds empty placeholder types
-    for all later phases. This lets parallel agents compile
-    against each other's future types without merge conflicts.
+    for all later phases. This lets parallel agents import
+    and type-check against each other's future types without
+    merge conflicts.
   - Verification is concrete: commands with expected output,
     not vague "make sure it works" instructions.
   - Sequencing is explicit: the diagram and per-step
@@ -108,7 +113,7 @@ Do not start Step 2 until Step 1 is merged to main. Each parallel pair should us
 
 **Prompt:**
 
-You are implementing Phase 1 of [Project Name]. The full specification is in `planning/[spec-file].md` under "[Phase 1 Section Name]". Read that section carefully before writing any code.
+You are implementing Phase 1 of promo-tor. The full specification is in `docs/promo-tor-requirements.md` under "[Phase 1 Section Name]". Read that section carefully before writing any code.
 
 ### Context
 
@@ -119,7 +124,7 @@ that already exist and what they do. Include what the system
 can do end-to-end right now.
 -->
 
-[Describe current codebase state. Name existing files/modules and their roles. State what the system can do today and what constraint must not be broken — e.g. "the app starts and exits cleanly".]
+[Describe current codebase state. Name existing files/modules and their roles. State what the system can do today and what constraint must not be broken — e.g. "`make check` passes and the API starts".]
 
 ### Your Task
 
@@ -130,10 +135,10 @@ Group related actions under sub-headings if the phase is large.
 
 Include a stub pattern if later phases will need types/interfaces
 that don't exist yet. Stubs prevent merge conflicts when parallel
-agents compile against each other's future work.
+agents import and type-check against each other's future work.
 -->
 
-**Part A — Implement Phase 1** as specified in `planning/[spec-file].md`:
+**Part A — Implement Phase 1** as specified in `docs/promo-tor-requirements.md`:
 
 1. [Action 1 — be specific: file to create/modify, type/function to add]
 2. [Action 2]
@@ -141,14 +146,14 @@ agents compile against each other's future work.
 
 **Part B — Add stubs for later phases** (prevents merge conflicts when parallel agents start)
 
-Add the following empty placeholder definitions to `[shared-types-file]`. Mark each with a `// Phase N stub` comment — later phases will replace them with full implementations:
+Add the following empty placeholder definitions to `[shared-types-file]`. Mark each with a `# Phase N stub` comment — later phases will replace them with full implementations:
 
 ```
 [language-appropriate stub definitions]
-// Phase 2 stub
+# Phase 2 stub
 [stub 1]
 
-// Phase 3 stub
+# Phase 3 stub
 [stub 2]
 ```
 
@@ -157,10 +162,10 @@ Add the following empty placeholder definitions to `[shared-types-file]`. Mark e
 <!--
 Concrete commands with expected output. The agent runs these
 to confirm success. Include negative checks where relevant
-(e.g. "does not crash", "still exits cleanly").
+(e.g. "the invariant tests are still green").
 -->
 
-Run `[build/run command]` and confirm:
+Run `make check` and confirm:
 - [Expected observable output 1]
 - [Expected observable output 2]
 - [The system still does X end-to-end]
@@ -176,7 +181,7 @@ Do not implement Phase 2, 3, or later content beyond the stubs listed above.
 
 **Prompt:**
 
-You are implementing [Phase 2a Name] of [Project Name]. The full specification is in `planning/[spec-file].md` under "[Phase 2a Section Name]". Read that section carefully before writing any code.
+You are implementing [Phase 2a Name] of promo-tor. The full specification is in `docs/promo-tor-requirements.md` under "[Phase 2a Section Name]". Read that section carefully before writing any code.
 
 ### Context
 
@@ -224,7 +229,7 @@ agents from accidentally stepping on parallel or later work.
 
 **Prompt:**
 
-You are implementing [Phase 2b Name] of [Project Name]. The full specification is in `planning/[spec-file].md` under "[Phase 2b Section Name]". Read that section carefully before writing any code.
+You are implementing [Phase 2b Name] of promo-tor. The full specification is in `docs/promo-tor-requirements.md` under "[Phase 2b Section Name]". Read that section carefully before writing any code.
 
 ### Context
 
@@ -257,7 +262,7 @@ You are implementing [Phase 2b Name] of [Project Name]. The full specification i
 
 **Prompt:**
 
-You are implementing Phase 3 of [Project Name]. The full specification is in `planning/[spec-file].md` under "[Phase 3 Section Name]". Read that section carefully before writing any code.
+You are implementing Phase 3 of promo-tor. The full specification is in `docs/promo-tor-requirements.md` under "[Phase 3 Section Name]". Read that section carefully before writing any code.
 
 ### Context
 
@@ -267,7 +272,7 @@ All prior phases are complete:
 - Phase 2a: [one-line summary]
 - Phase 2b: [one-line summary]
 
-[State the current end-to-end capability and any CLI or interface contracts this agent must not break.]
+[State the current end-to-end capability and any API or interface contracts this agent must not break.]
 
 ### Your Task
 

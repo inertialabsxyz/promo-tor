@@ -41,13 +41,18 @@ independent, make them sequential.
 
 ## 1. Inputs: the master spec
 
-Everything downstream references **one master spec** (e.g. `agent-prompt.md` or
-`planning/<spec>.md`). It is the single source of truth. Before decomposing, confirm the
+Everything downstream references **one master spec** — for promo-tor,
+`docs/promo-tor-requirements.md`. It is the single source of truth. Before decomposing, confirm the
 spec contains: the tech stack (decided, not "pick one"), the architecture, the data
 model/schema, the core algorithms/formulas, the external interfaces (API/contracts), error
 & failure requirements, out-of-scope guardrails, and a definition of done. If any are
 missing, fix the spec first — the phase files will *reference it by section*, not restate
 it, so gaps propagate.
+
+**promo-tor status:** the requirements do not yet meet this bar. The database, scheduler,
+email provider, asset store and agent model are open (§10), and there is no data model or API
+contract. Resolve these — in the requirements or an architecture doc under `docs/` — before
+decomposing.
 
 ---
 
@@ -64,7 +69,11 @@ prompts/
 └── phase-4-<integration>.md      # Step 4 — integration, verify, docs
 ```
 
-One file per phase. The master spec stays at the repo root and is **not** duplicated.
+One file per phase. The master spec stays in `docs/` and is **not** duplicated.
+
+**Phase IDs.** "Phase 1" in this document means the first (foundation) phase. promo-tor's
+delivery phases are already named in requirements §13 (A.1–A.7); use those IDs in file and
+branch names — `phase-a1-foundation.md`, `feat/phase-a1-foundation` — so A.1 is "Phase 1" here.
 
 ---
 
@@ -73,7 +82,7 @@ One file per phase. The master spec stays at the repo root and is **not** duplic
 Hand Claude this instruction, substituting your spec path:
 
 > Read the full specification in `<master-spec>.md`. Using the methodology in
-> `~/.claude/templates/agent-coordination.md`, decompose it into a `prompts/` folder of
+> `.claude/templates/agent-coordination.md`, decompose it into a `prompts/` folder of
 > phased agent briefs. Produce a `prompts/README.md` schedule plus one self-contained file
 > per phase. Follow the module-ownership, stubs-first, freeze-shared-contracts, and
 > self-containment rules. Do not invent features not in the spec; prefer sequential over
@@ -89,17 +98,24 @@ Parallelism is bought entirely by **disjoint file ownership**, so decide the fil
 before anything else. From the spec's architecture, list the modules and assign each a
 directory/file. Every later phase will *own* a set of these and *not touch* the rest.
 
-Example shape (adapt names to the project):
+Example shape (illustrative — promo-tor's package layout is not yet decided):
 ```
-src/
+src/promotor/
   config / constants / types        → Phase 1 (frozen shared contracts)
   db/schema + db/client             → Phase 1 (schema frozen after P1)
   <leaf-module-A>/                  → one parallel phase
   <leaf-module-B>/                  → another parallel phase
-  <interface-layer>/ (api/cli/...)  → another parallel phase
+  <interface-layer>/ (api)          → another parallel phase
   <orchestrator>/ (uses A + B)      → a later sequential phase
-  scripts/verify, README, memo      → final integration phase
+tests/invariants, README, docs      → final integration phase
 ```
+
+For promo-tor, requirements §13 is the starting decomposition: A.1 is the foundation; A.2
+builds the scheduler and publish pipeline against a fake channel, so the channel adapter
+interface is a frozen contract; the channel adapters (A.3–A.6) are the natural leaves; the
+campaign agent (A.7) depends on A.2 and at least one live channel. D8 fixes the order in which
+channels *ship* (landing page → email → X → Instagram) — building adapters in parallel is only
+acceptable if they still merge in that order.
 
 A clean map makes the "Do Not Touch" lists write themselves.
 
@@ -111,7 +127,7 @@ time. Then:
   → candidates for parallel Phase 2.
 - **Orchestrators** (that wire leaves together) depend on those leaves → later sequential
   phases.
-- **Interface layers** (API/CLI) often depend only on the data store + shared contracts →
+- **Interface layers** (the API) often depend only on the data store + shared contracts →
   can run parallel to the leaves *if* you use the stub pattern (Step D).
 
 A phase = the set of files one agent owns + the dependencies that must be merged before it
@@ -128,14 +144,14 @@ sequence them. When in doubt, sequence.
 Phase 1 is always a single agent and always does three things:
 1. **Scaffold** — project, tooling, the single quality-gate command, infra (compose, env).
 2. **Freeze the shared contracts** — the types/interfaces, the DB schema, config, and
-   constants that *every* later phase compiles against. Declare these **frozen**: no later
+   constants that *every* later phase builds against. Declare these **frozen**: no later
    phase modifies them (especially the schema — a migration on a parallel branch is the
    classic conflict). If something shared genuinely needs to change later, that's a signal
    to stop and fix Phase 1, not to edit it from a parallel branch.
 3. **Stub every later module** — create each later phase's entry file with typed signatures
-   that `throw new Error('not implemented: Phase X')` (and placeholder types). Mark each
-   `// Phase X stub — owner implements`. This is what lets parallel agents **compile
-   against each other's future work** without it existing yet. Only the designated owner
+   that `raise NotImplementedError("Phase X")` (and placeholder types). Mark each
+   `# Phase X stub — owner implements`. This is what lets parallel agents **import and
+   type-check against each other's future work** without it existing yet. Only the designated owner
    ever implements a stub.
 
 ### Step E — Write each phase file (self-contained)
@@ -148,7 +164,7 @@ Every phase file has the same sections (see §6 template). Rules:
 - **Name the boundaries**: an explicit "Do Not Touch" list of every directory owned by
   another phase, plus "frozen" files.
 - **Make verification concrete**: runnable commands with expected output, including the
-  check that the phase's own stubs no longer throw.
+  check that the phase's own stubs no longer raise `NotImplementedError`.
 
 ### Step F — Handle soft cross-phase contracts
 
@@ -169,10 +185,10 @@ guardrails). This is the only file a human reads to dispatch the run.
 
 ### Step H — Final integration phase
 
-Always end with a single sequential phase that: wires the pieces end-to-end, writes the
-verification script, validates the soft contracts mocked during parallel dev, produces the
-docs/deliverables, and runs a **scope sweep** against the spec's out-of-scope list. Its
-verification *is* the spec's definition of done.
+Always end with a single sequential phase that: wires the pieces end-to-end, validates the
+soft contracts mocked during parallel dev, updates the docs, and runs a **scope sweep**
+against the spec's out-of-scope list (requirements §3). Its verification *is* the spec's definition of
+done: every invariant in requirements §12 exists as a test and is green under `make check`.
 
 ---
 
@@ -182,7 +198,7 @@ verification *is* the spec's definition of done.
 - **Self-contained prompts.** No agent reads another agent's prompt.
 - **Disjoint ownership = parallelism.** Boundaries come from the file map, enforced by
   "Do Not Touch".
-- **Stubs first.** Phase 1 stubs let parallel agents compile against future work.
+- **Stubs first.** Phase 1 stubs let parallel agents import and type-check against future work.
 - **Freeze shared contracts early.** Types, schema, config, constants are set in Phase 1
   and not edited downstream.
 - **Stubs stay stubs until their owner implements them.** A consumer mocks; it never
@@ -194,7 +210,7 @@ verification *is* the spec's definition of done.
 
 ## 6. Per-phase file template
 
-```markdown
+````markdown
 # Step <N> — Phase <id>: <Name>
 
 **Branch:** `feat/phase-<id>-<short-name>`
@@ -209,13 +225,14 @@ scope statement of what this phase does and explicitly does not do.>
 
 ### Context (what prior phases delivered — you can rely on this)
 - <file/module> — <what it provides; which exports are stable contracts>
-- <your stub file> — **throws `not implemented: Phase <id>`** — yours to implement; keep
+- <your stub file> — **raises `NotImplementedError("Phase <id>")`** — yours to implement; keep
   signatures stable (imported by <later phase>).
 
 ### Your Task
 1. <action — exact file to create/modify, referencing the spec section>
 2. …
-<Include any phase-specific discipline the spec grades, e.g. error handling, fixed-point math.>
+<Include any phase-specific discipline the spec requires, e.g. idempotency keys, time-zone-aware
+datetimes, never logging secrets, the invariant tests (EV-N) this phase must add.>
 
 ### Do Not Touch
 - `<dir>/**` — <other phase>'s domain.
@@ -224,11 +241,13 @@ scope statement of what this phase does and explicitly does not do.>
 
 ### Verification
 ```bash
-<quality-gate command>            # → pass
+make check                        # → pass (lint + type-check + tests incl. invariants)
 <phase-specific command>          # → <expected observable output>
 ```
-Confirm <this phase's stub> no longer throws "not implemented".
-```
+Confirm <this phase's stub> no longer raises `NotImplementedError`.
+Then run the review gate and open the draft PR (`.claude/rules/review-gate.md`,
+`.claude/rules/pull-requests.md`).
+````
 
 ---
 
@@ -252,16 +271,18 @@ siblings use separate branches and touch disjoint files; merge all before the ne
 | …     | …    | …             | …          | …         |
 
 ## Conventions shared by every phase
-- Quality gate: `<command>` must pass before every commit.
-- Commits: `type(scope): description`, one logical change each.
-- Branch naming: global `type/short-name` convention; phased builds use
-  `feat/phase-<id>-<short-name>`.
+- Quality gate: `make check` must pass before every commit (`.claude/rules/testing.md`).
+- Commits: `type(scope): description`, one logical change each (`.claude/rules/commits.md`).
+- Branch naming: `feat/phase-<id>-<short-name>`, with the phase ID from requirements §13.
+- Every phase ends with the review gate and a draft PR to `main` with the agent run report
+  (`.claude/rules/review-gate.md`, `.claude/rules/pull-requests.md`).
+- No test publishes to a real platform, sends a real email or calls a real LLM.
 - `<schema/contract file>` is frozen after Phase 1.
 - Out-of-scope guardrails from spec §<X> apply to every phase.
 
 ## How to dispatch
 1. Run Phase 1; review; merge. 2. Launch parallel phases concurrently; merge all.
-3. Run later sequential phases. 4. Run integration; the repo is then submission-ready.
+3. Run later sequential phases. 4. Run integration; the build is then complete.
 ```
 
 ---
@@ -272,7 +293,7 @@ siblings use separate branches and touch disjoint files; merge all before the ne
   one phase; one feature spanning two clean modules can be two.
 - **Pure logic and raw-I/O adapters are the best parallel leaves** — they have the fewest
   dependencies and the cleanest test surfaces.
-- **The interface layer (API/CLI) can usually parallelise with the leaves** via stubs +
+- **The interface layer (the API) can usually parallelise with the leaves** via stubs +
   mocks + fixture seeding, because it only reads the data store + shared contracts.
 - **The orchestrator that wires leaves together is sequential**, after those leaves merge.
 - **3–5 phases is typical.** If you have more than ~6, you're probably cutting too fine;
@@ -291,5 +312,4 @@ siblings use separate branches and touch disjoint files; merge all before the ne
 - **Over-parallelising** → coordination overhead and conflicts exceed the wall-clock win.
   Sequence when unsure.
 - **Vague verification** ("check it works") → agents can't self-confirm. Give commands and
-  expected output, including the "stub no longer throws" check.
-```
+  expected output, including the "stub no longer raises" check.
