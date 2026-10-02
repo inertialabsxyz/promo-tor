@@ -97,7 +97,7 @@ Parallelism is bought entirely by **disjoint file ownership**, so decide the fil
 before anything else. From the spec's architecture, list the modules and assign each a
 directory/file. Every later phase will *own* a set of these and *not touch* the rest.
 
-Example shape (illustrative — promo-tor's package layout is not yet decided):
+Example shape (illustrative — promo-tor's actual layout is `docs/promo-tor-architecture.md` §3):
 ```
 src/promotor/
   config / constants / types        → Phase 1 (frozen shared contracts)
