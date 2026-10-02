@@ -24,10 +24,12 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 
 ## Status
 
-**Phase A.1 (foundation) is built; nothing publishes yet.** Campaigns, edits and versions,
-approvals, event-change intake, the audit trail and host webhooks work end to end. The scheduler,
-the publish pipeline, the four channels and the campaign agent are stubs that answer `501` until
-their phase lands. The spec is
+**Phases A.1 (foundation) and A.2 (scheduler and publish pipeline) are built; nothing reaches a
+real platform yet.** Campaigns, edits and versions, approvals, event-change intake, the audit
+trail and host webhooks work end to end. Approved items are scheduled and published exactly once
+— through a recording fake channel (`PROMOTOR_ENABLED_CHANNELS=fake`, never in production). The
+four real channels and the campaign agent are stubs until their phase lands: their routes answer
+`501`, and an item due on a channel that is not built fails with `channel_error`. The spec is
 [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
 plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased
 build briefs are in [`prompts/`](prompts/README.md).

@@ -10,7 +10,8 @@ promo-tor owns what promo-kit deliberately does not: storage, content versions, 
 schedule, channel credentials, publishing and cleanup. It calls promo-kit over its HTTP API like
 any other host.
 
-**Status:** Phase A.1 (foundation) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
+**Status:** Phases A.1 (foundation) and A.2 (scheduler and publish pipeline, with the fake
+channel) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
 `docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)

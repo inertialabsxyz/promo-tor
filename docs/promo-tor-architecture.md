@@ -251,7 +251,14 @@ paused ◀── pause / sold-out (approved or scheduled) ──resume──▶ 
   moves it straight to `scheduled`.
 - If an item is approved after its slot has passed: an `on_approval` slot is set to now;
   any other slot leaves the item `approved` until staff set a new one. Nothing is published
-  late because of a late approval.
+  late because of a late approval. The same rule applies when a paused item is resumed after
+  its slot passed, and when an `eventDate` change moves a `default` slot into the past.
+- A slot can be set on any unpublished item and takes effect once the item holds a valid
+  approval. A slot in the past is a `400`. "Publish now" is a `409` unless the item is
+  `approved` or `scheduled` — or `failed` with its approval still valid.
+- A `failed` item whose approval is still valid (a missed slot, a channel error) becomes
+  `scheduled` again when staff give it a new slot; its content has not changed, so it needs no
+  new approval. One whose approval is not valid must be approved again.
 - `failed` carries a `failure_code`: `missed_slot`, `connection_expired`, `connection_missing`,
   `constraint_violation`, `channel_error`, `approval_invalid`.
 - The `poster` asset row is never approved or published; its status stays `draft`.
@@ -383,21 +390,39 @@ Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`,
    `FOR UPDATE SKIP LOCKED`.
 2. **Gate.** If `now - scheduled_at` exceeds the grace window → `failed` (`missed_slot`). If
    the approval is not valid → `failed` (`approval_invalid`). Re-check that neither the event
-   nor the campaign is `cancelled`. A `sold_out` event does not block publishing: sell-out
-   pauses the pending items (§8.1), and the sold-out replacement (§14.4) must still publish.
+   nor the campaign is `cancelled`, and that the item was not approved before the campaign's
+   `kill_switch_at`: either makes the item `cancelled`, not sent. (Cancellation and the kill
+   switch cancel every pending item, so only an item that was `publishing` at that moment and
+   has come back for another try can meet this check.) Run the adapter's `validate` again: a
+   violation → `failed` (`constraint_violation`). A `sold_out` event does not block publishing:
+   sell-out pauses the pending items (§8.1), and the sold-out replacement (§14.4) must still
+   publish.
 3. **Mark.** Set `publishing`, insert a `publish_attempts` row with
    `idempotency_key = "<item id>:<version id>"`, commit.
 4. **Send.** Recompute the content hash, confirm it equals the approval's hash, and call
    `adapter.publish`.
 5. **Record.** Success → `published` with ref and URL. `PermanentError` → `failed`.
    `TransientError` → back to `scheduled` for the next tick, until the grace window ends.
+   Anything else — a timeout, an unexpected error, a send still running after
+   `Settings.publishing_timeout_seconds` — has an unknown outcome: the item stays `publishing`
+   for recovery (§10.3).
+
+Publishing writes the `item.published` outbox event and audit entry and queues the agent's
+`post_published` trigger; failing writes `item.failed` and queues `publish_failed`. The trigger
+is queued in a savepoint, so an error in it cannot undo the record of a publish (EV-14).
 
 ### 10.3 Recovery (EV-6)
 
 An item left in `publishing` longer than `Settings.publishing_timeout_seconds` (a crash or
 timeout between steps 4 and 5) is not re-sent blindly. The pipeline calls `adapter.reconcile`
 with the same idempotency key and checkpoint. If the channel already has the post, it is
-recorded as `published`; only if it does not is `publish` called again.
+recorded as `published`; only if it does not is `publish` called again — by returning the item
+to `scheduled`, so the retry passes the gate like any other item (and is `missed_slot` if the
+grace window has ended).
+
+The same question is asked before every attempt after the first for the same content: a retry
+after a `TransientError` calls `reconcile` before `publish`, because a channel can accept a post
+and still answer with an error. Each attempt starts from the checkpoint the previous one saved.
 
 ### 10.4 Worker
 
@@ -698,3 +723,13 @@ These go beyond what the requirements state. Each is built as described unless c
 14. **A sold-out event takes no new direct approvals.** Drafts and items sent back for
     re-approval stay unapproved; the sold-out replacement is approved by accepting its proposal.
     A sold-out event never returns to `active`, so this is final for the event.
+15. **The kill switch cancels every unpublished item**, drafts included, and leaves the
+    campaign `active` with `kill_switch_at` set. FR-12 says "pending items"; this reads it the
+    way event cancellation reads "unpublished" (§8.1). An item approved after the kill switch
+    publishes as usual.
+16. **A slot in the past is refused, and "publish now" needs an approved item** (§6). The
+    requirements say only that staff can override a slot or publish immediately.
+17. **A failed item can be rescheduled without a new approval** while its approval is still
+    valid (§6).
+18. **A send is abandoned after `publishing_timeout_seconds`** and left to recovery, and every
+    retry asks the channel before sending again (§10.2, §10.3).
