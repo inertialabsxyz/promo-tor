@@ -540,7 +540,9 @@ pending run per campaign and trigger type exists at a time.
   the proposal was created after the campaign's `kill_switch_at`, if that is set. The kill
   switch (FR-12) sets `kill_switch_at`, so it also expires proposals that have no target yet.
 - **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`.
-- **Accept.** In one transaction: re-check freshness (`409` if stale, EV-13); then
+- **Accept.** In one transaction: lock the event row, then re-check freshness (`409` if stale,
+  EV-13). The lock matters for `new_post`, which has no existing item row to serialise it
+  against a concurrent event change. Then
   - `new_post` → create the item and version, approve it, schedule it;
   - `rewrite` → add the version to the target, approve it;
   - `reschedule` → set the target's slot; `pause` → pause the target.
