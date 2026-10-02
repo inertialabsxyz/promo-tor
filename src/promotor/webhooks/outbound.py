@@ -172,7 +172,9 @@ async def _send(
             },
             timeout=DELIVERY_TIMEOUT_SECONDS,
         )
-    except httpx.HTTPError as exc:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        # A URL httpx cannot use is a failed attempt like any other. If it raised instead, the
+        # row would stay first in the queue and stop every organisation's notifications.
         return f"request failed: {type(exc).__name__}"
     if response.is_success:
         return None

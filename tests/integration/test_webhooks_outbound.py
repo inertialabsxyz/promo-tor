@@ -152,3 +152,37 @@ async def test_each_organisation_is_signed_with_its_own_secret(
     assert not delivery.signature_valid
     host.secret = other.host_secret
     assert host._valid(delivery.signature, delivery.raw)
+
+
+async def test_a_malformed_webhook_url_does_not_block_other_notifications(
+    rt: Runtime, org: Org, host: FakeHost, clock: FakeClock
+) -> None:
+    from promotor import admin
+
+    # Queued first, so it is the first row every tick picks up.
+    async with session_scope(rt.sessionmaker) as session:
+        broken, _, _ = await admin.create_organisation(
+            rt, session, name="Broken URL", host_webhook_url="http://[::1/hooks"
+        )
+        await outbound.enqueue(
+            session,
+            organisation_id=broken.id,
+            event_type=WebhookEventType.ITEM_PUBLISHED,
+            payload={"item_id": "i-0"},
+            now=rt.clock.now(),
+        )
+    clock.advance(1)
+    await _enqueue(rt, org)
+
+    await outbound.deliver_due(rt, clock.now())
+
+    assert [delivery.body["data"]["item_id"] for delivery in host.deliveries] == ["i-1"]
+    rows = {row.organisation_id: row for row in await _rows(rt)}
+    assert rows[org.id].status == "delivered"
+    stuck = rows[broken.id]
+    assert (stuck.status, stuck.attempts, stuck.last_error) == (
+        "pending",
+        1,
+        "request failed: InvalidURL",
+    )
+    assert stuck.next_attempt_at == clock.now() + timedelta(seconds=30)
