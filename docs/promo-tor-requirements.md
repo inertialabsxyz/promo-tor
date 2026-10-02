@@ -3,7 +3,7 @@
 **Project:** promo-tor
 **Version:** 0.3 (draft)
 **Companion:** `promo-tor-architecture.md` (stack, data model, API contract)
-**Date:** 2026-09-29
+**Date:** 2026-10-02
 **Owner:** Andy (Forward Deployed Engineer)
 
 ---
@@ -275,7 +275,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 1. Foundation: campaign store, promo-kit client, edit/version/approve (FR-1–FR-3), API auth, event-change intake (FR-6), audit trail (FR-14), host webhooks (FR-13).
 2. Scheduler and publish pipeline (FR-4, FR-5, FR-12) with a fake channel.
 3. Landing page + poster hosting (FR-8, FR-9).
-4. Email (FR-10).
+4. Email (FR-10), including the encrypted connection store and the provider API-key connection (FR-7).
 5. X (FR-7, FR-11).
 6. Instagram (FR-7, FR-11).
 7. Campaign agent: metrics intake (FR-15), agent triggers and runs (FR-16), proposals and review (FR-17, FR-18), sold-out replacement (FR-19), agent evals. Depends on the scheduler (A.2) and at least one live channel; channel metrics are added per channel as each ships.

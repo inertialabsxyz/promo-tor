@@ -107,7 +107,7 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
     `make check`.
 14. Document in `evals/README.md` how the scores are computed and how to read the comparison.
     If `ANTHROPIC_API_KEY` is available, run it for `claude-opus-5-5`, `claude-sonnet-5-5`
-    and `claude-haiku-4-5` and put the table in the PR body. If it is not, say so in
+    and `claude-haiku-4-5-20251001` and put the table in the PR body. If it is not, say so in
     the PR body; do not invent results.
 
 ### Do Not Touch

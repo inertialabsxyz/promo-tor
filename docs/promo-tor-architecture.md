@@ -155,7 +155,7 @@ columns hold `MultiFernet` ciphertext.
 | `organisations` | name, host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3 |
 | `api_keys` | organisation_id, key_hash, label, revoked_at | API auth; only the hash is stored |
 | `events` | organisation_id, host_event_ref (unique per org), payload (jsonb), status (`active`, `sold_out`, `cancelled`), facts_version (int) | D4 |
-| `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by | FR-1 |
+| `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by, kill_switch_at | FR-1, FR-12 |
 | `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
 | `content_versions` | item_id, version_no, content (jsonb), content_hash, source (`generated`, `edited`, `regenerated`, `proposal`, `derived`), created_by | FR-2; immutable |
 | `blobs` | sha256 (unique), content_type, data (bytea) | poster images, stored by content hash |
@@ -169,7 +169,7 @@ columns hold `MultiFernet` ciphertext.
 | `audit_log` | organisation_id, campaign_id, item_id, action, actor_type (`staff`, `host`, `system`, `agent`), actor_ref, detail (jsonb), at | FR-14 |
 | `sales_snapshots` | event_id, tickets_sold, capacity, as_of | FR-15 |
 | `metric_samples` | item_id, source, metrics (jsonb of aggregate integers), collected_at | FR-15 |
-| `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, error | FR-16, NFR-8 |
+| `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, cost_usd, error | FR-16, NFR-8 |
 | `proposals` | campaign_id, agent_run_id, kind (`new_post`, `reschedule`, `rewrite`, `pause`), status (`open`, `accepted`, `rejected`, `expired`), target_item_id, replaces_item_id, platform, proposed_content (jsonb), proposed_content_hash, proposed_scheduled_at, rationale, evidence (jsonb), base_version_id, base_scheduled_at, facts_version, event_status, decided_by, decided_at, reject_reason, expire_reason | FR-17, FR-18 |
 
 No table has a column for a recipient's name, address or any other personal data (D5, EV-10).
@@ -494,7 +494,9 @@ pending run per campaign and trigger type exists at a time.
   `Settings.agent_max_open_proposals` open, or if the target is published.
 - **Fresh** means: status `open`; the proposed slot has not passed; the target's current
   version and slot equal the snapshot; the event's `facts_version` and `status` equal the
-  snapshot; the event is not `cancelled`; the target is neither published nor `cancelled`.
+  snapshot; the event is not `cancelled`; the target is neither published nor `cancelled`;
+  the proposal was created after the campaign's `kill_switch_at`, if that is set. The kill
+  switch (FR-12) sets `kill_switch_at`, so it also expires proposals that have no target yet.
 - **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`.
 - **Accept.** In one transaction: re-check freshness (`409` if stale, EV-13); then
   - `new_post` → create the item and version, approve it, schedule it;
@@ -525,7 +527,9 @@ timeliness and restraint scores, token cost and latency. `make evals` is not par
 - **Core:** `environment` (`development`), `database_url`, `database_url_direct` (migrations),
   `credentials_encryption_keys`, `worker_tick_seconds` (30).
 - **promo-kit:** `promokit_base_url`, `promokit_api_key`, `promokit_timeout_seconds` (120).
-- **Channels:** `enabled_channels` (`landing,email,x,instagram`).
+- **Channels:** `enabled_channels` (`landing,email,x,instagram`), `email_provider` (`resend`;
+  the registry picks the email adapter by this name, so another provider is a new adapter and
+  a setting — NFR-6).
 - **Schedule:** `mid_cycle_fraction` (0.5), `last_call_offset_seconds` (172800),
   `publish_grace_seconds` (7200), `publishing_timeout_seconds` (300).
 - **Hosting:** `asset_store_endpoint`, `asset_store_bucket`, `asset_store_access_key`,
@@ -538,6 +542,8 @@ timeliness and restraint scores, token cost and latency. `make evals` is not par
   `agent_run_interval_seconds` (86400), `agent_post_review_delay_seconds` (86400),
   `agent_sales_milestones` (`0.5,0.75,0.9`), `agent_max_open_proposals` (3),
   `agent_max_turns` (12), `agent_token_budget` (200000), `agent_run_timeout_seconds` (300),
+  `agent_input_price_per_mtok` and `agent_output_price_per_mtok` (used to record each run's
+  cost; NFR-5),
   `metrics_refresh_seconds` (21600), `metrics_window_days` (14).
 
 ---
@@ -547,7 +553,7 @@ timeliness and restraint scores, token cost and latency. `make evals` is not par
 Structured JSON logs with a correlation ID per request and per worker task. Prometheus metrics
 (NFR-5): items scheduled, published and failed per channel; publish latency against the
 scheduled time; token refresh failures; webhook deliveries; agent runs by outcome; proposals by
-outcome; agent tokens used.
+outcome; agent tokens used and cost.
 
 ---
 
@@ -601,3 +607,6 @@ These go beyond what the requirements state. Each is built as described unless c
    in §15; item 10 is the sales payload in §14.1; item 11 is the host webhook in §8.2.
 10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
     self-service onboarding is Phase B.
+11. **The kill switch also expires open proposals** for the affected campaigns, including
+    proposals for a new post that has no item yet (§14.4). FR-17 says proposals expire when
+    "its items are cancelled"; this is the reading used.
