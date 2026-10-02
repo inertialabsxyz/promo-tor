@@ -8,13 +8,12 @@ This file is a scaffold for creating self-contained agent briefs
 for a phased implementation project. Each step in this file becomes
 a prompt handed directly to a Claude Code agent.
 
-TO GENERATE THE FILLED-IN VERSION FOR YOUR PROJECT:
+TO GENERATE THE FILLED-IN VERSION FOR PROMO-TOR:
 
-  Spawn an agent with the following prompt (substituting your
-  project's planning doc path):
+  Spawn an agent with the following prompt:
 
   ---
-  You are generating an agent-prompts.md file for a new project.
+  You are generating the phased agent prompts for promo-tor.
 
   Read the full specification in `docs/promo-tor-requirements.md`
   and decompose it following the methodology in
@@ -34,7 +33,7 @@ TO GENERATE THE FILLED-IN VERSION FOR YOUR PROJECT:
      - Branch name
      - Context: what is already built when this agent starts
      - Task: numbered steps matching the spec, referencing the
-       exact section of the planning doc
+       exact section of the requirements
      - Do Not Touch: files/modules owned by other phases
      - Verification: concrete commands and expected output
   4. Add a stub pattern to the earliest phase that adds empty

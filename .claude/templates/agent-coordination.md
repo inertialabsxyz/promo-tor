@@ -187,7 +187,7 @@ guardrails). This is the only file a human reads to dispatch the run.
 
 Always end with a single sequential phase that: wires the pieces end-to-end, validates the
 soft contracts mocked during parallel dev, updates the docs, and runs a **scope sweep**
-against the spec's out-of-scope list (§3). Its verification *is* the spec's definition of
+against the spec's out-of-scope list (requirements §3). Its verification *is* the spec's definition of
 done: every invariant in requirements §12 exists as a test and is green under `make check`.
 
 ---
