@@ -13,18 +13,26 @@ make lint        # ruff format --check + ruff check
 make typecheck   # mypy over the package
 make test        # all tests: unit + integration + invariants
 make test-unit   # pytest tests/unit  (pure functions, no network)
+make test-eval   # pytest tests/eval  (agent golden set; calls the real model; not in make check)
 make fix         # ruff format + ruff check --fix (auto-fix safe issues)
+make install     # one-time setup: pip install -e ".[dev]"
 ```
 
 The Makefile does not exist until the Phase A foundation lands (requirements §13). Until then
 the repo is docs-only and there is nothing for `make check` to run.
 
+`make install` installs into the active Python environment. On a fresh checkout, create and
+activate a virtualenv (Python ≥ 3.11) and run it once; every other target, and bare commands such
+as `pytest …` or `python -m promotor.admin …`, assume that environment is active.
+
 `make check` is the hard pre-commit gate — it runs lint, type-check, and tests. Run it before
 every commit. If it fails, diagnose and fix before continuing; never bypass it.
 
-**No test ever publishes to a real platform, sends a real email or calls a real LLM.** Channel
-adapters (X, Instagram, email provider, asset store), promo-kit and the campaign agent's model are
-faked or recorded; the clock is controlled. The suite must run offline.
+**No test ever publishes to a real platform or sends a real email, and no test in `make check`
+calls a real LLM.** Channel adapters (X, Instagram, email provider, asset store), promo-kit and the
+campaign agent's model are faked or recorded; the clock is controlled. The suite must run offline.
+The one exception is the agent eval set (`make test-eval`, below): it calls the real model and is
+never part of `make check`.
 
 ## Test mandate
 
@@ -53,7 +61,9 @@ FastAPI's `TestClient` / `httpx.AsyncClient`, with promo-kit, every channel and 
 faked. Use for: campaign creation, edit/approve flows, event-change webhooks, metrics intake,
 proposal accept/reject, auth rejection, outbound host webhooks and the response-contract shape.
 
-**Invariant tests** — `tests/invariants/`, one module per invariant in requirements §12. Drive
+**Invariant tests** — `tests/invariants/`, one module per invariant in requirements §12
+(`test_ev<NN>_<name>.py`; EV-8, EV-9 and EV-10 also have one module per channel or area, e.g.
+`test_ev08_x.py`, so parallel phases never edit the same file). Drive
 the scheduler and the campaign agent with a controlled clock, fake channels that record every
 call and a scripted fake model, then assert on what was (and was not) published.
 
@@ -74,9 +84,11 @@ call and a scripted fake model, then assert on what was (and was not) published.
 | EV-13 Stale proposals expire | a stale proposal (slot passed, base/facts changed, cancelled or sold out) can't be accepted | FR-17, D4, FR-6, FR-12 |
 | EV-14 Agent failure is isolated | an agent error/timeout/budget stop never blocks a publish | NFR-8 |
 
-**Agent evals** are separate from the invariants: an offline scenario set scoring proposal quality
-(requirements §12). Run it before merging any change to the agent's prompt, tools or model; it is
-not part of `make check`.
+**Agent evals** are separate from the invariants: a golden set of campaign scenarios in
+`tests/eval/`, run through the real model and checked by objective, code-checkable assertions —
+no human or model judgment (requirements §12, architecture §14.5). Run `make test-eval` before
+merging any change to the agent's prompt, tools or model; it is not part of `make check` and is
+the one place a real LLM is called.
 
 ## What to test at each layer
 

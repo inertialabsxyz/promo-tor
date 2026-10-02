@@ -24,9 +24,10 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 
 ## Status
 
-**Requirements stage — no code yet.** The spec is
-[`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md); open decisions are in §10 and
-the delivery plan in §13.
+**Specified — no code yet.** The spec is
+[`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
+plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased
+build briefs are in [`prompts/`](prompts/README.md).
 
 ## How it fits
 

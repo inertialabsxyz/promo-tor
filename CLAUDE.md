@@ -10,13 +10,18 @@ promo-tor owns what promo-kit deliberately does not: storage, content versions, 
 schedule, channel credentials, publishing and cleanup. It calls promo-kit over its HTTP API like
 any other host.
 
-**Status:** requirements only — no code yet. Spec: `docs/promo-tor-requirements.md`.
+**Status:** specified, no code yet. Spec: `docs/promo-tor-requirements.md` (what and why) and
+`docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)
 
 - **Language:** Python.
 - **API:** FastAPI on an ASGI server (uvicorn); Pydantic for validation and response schemas.
-- **Database / scheduler / email provider / asset store / agent LLM:** not yet chosen — requirements §10.
+- **Database / scheduler:** Postgres on Neon; the schedule is in promo-tor's own tables, run by a
+  polling worker (D10).
+- **Email provider:** Resend. **Asset store:** S3-compatible, Cloudflare R2 (D10).
+- **Agent LLM:** Anthropic API, default Claude Opus 5.5; chosen by eval results (D10).
+- Libraries and layout: `docs/promo-tor-architecture.md` §2–§3.
 - **Packaging:** Docker.
 
 ## Design principles
@@ -41,7 +46,8 @@ promo-kit (`github.com/inertialabsxyz/promo-kit`) generates drafts and stays sta
 never re-implements generation; edits and regeneration go through promo-kit's API. Content-quality
 evaluation is promo-kit's concern; promo-tor's correctness is its publishing invariants (§12). The
 campaign agent's new or rewritten content also comes from promo-kit's regenerate endpoint; the
-quality of its proposals is measured by an offline eval set (§12), not per-commit tests.
+quality of its proposals is measured by the agent eval set (`make test-eval`, §12), not per-commit
+tests.
 
 ## Working conventions
 
@@ -82,8 +88,9 @@ with the Phase A foundation; until then the repo is docs-only.
 
 - Every feature commit ships with a test; every bug fix ships with a regression test.
 - Requirements are the source of truth — implement exactly what `docs/` specifies, no more.
-- No test publishes to a real platform, sends a real email or calls a real LLM — channels, the
-  clock and the agent's model are faked.
+- No test publishes to a real platform or sends a real email, and nothing in `make check` calls a
+  real LLM — channels, the clock and the agent's model are faked. The one exception is the agent
+  eval set (`make test-eval`), which calls the real model and is never part of `make check`.
 - Validate untrusted input at the API boundary (including signature-verified host webhooks);
   trust internal types.
 - Channel tokens and provider keys are server-side only — never echoed in responses or logs.

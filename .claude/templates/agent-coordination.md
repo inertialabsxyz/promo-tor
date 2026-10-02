@@ -49,10 +49,9 @@ model/schema, the core algorithms/formulas, the external interfaces (API/contrac
 missing, fix the spec first — the phase files will *reference it by section*, not restate
 it, so gaps propagate.
 
-**promo-tor status:** the requirements do not yet meet this bar. The database, scheduler,
-email provider, asset store and agent model are open (§10), and there is no data model or API
-contract. Resolve these — in the requirements or an architecture doc under `docs/` — before
-decomposing.
+**promo-tor status:** the master spec is two documents — `docs/promo-tor-requirements.md`
+(what and why) and `docs/promo-tor-architecture.md` (stack, package layout, data model, API
+contract). Phase files reference both by section.
 
 ---
 
@@ -98,7 +97,7 @@ Parallelism is bought entirely by **disjoint file ownership**, so decide the fil
 before anything else. From the spec's architecture, list the modules and assign each a
 directory/file. Every later phase will *own* a set of these and *not touch* the rest.
 
-Example shape (illustrative — promo-tor's package layout is not yet decided):
+Example shape (illustrative — promo-tor's actual layout is `docs/promo-tor-architecture.md` §3):
 ```
 src/promotor/
   config / constants / types        → Phase 1 (frozen shared contracts)

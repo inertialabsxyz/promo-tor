@@ -1,8 +1,9 @@
 # Promo-tor — Requirements
 
 **Project:** promo-tor
-**Version:** 0.2 (draft)
-**Date:** 2026-09-29
+**Version:** 0.3 (draft)
+**Companion:** `promo-tor-architecture.md` (stack, data model, API contract)
+**Date:** 2026-10-02
 **Owner:** Andy (Forward Deployed Engineer)
 
 ---
@@ -96,6 +97,12 @@ Channels ship in this order: **landing page → email → X → Instagram**. Lan
 
 **D9 — A campaign agent that proposes, never decides.**
 promo-tor runs an LLM-backed campaign agent that reviews each live campaign against its metrics and sales pace and raises **proposals**. The agent sits entirely upstream of the approval gate: its only effect is to create proposals. It cannot approve, publish, schedule, cancel or edit an item, and every proposal takes effect only when a human accepts it. Accepting a proposal that carries content *is* the approval of that content — bound to its hash exactly as in D2 — so staff act once, not twice. New or rewritten content is produced by promo-kit's regenerate endpoint with a steering hint written by the agent; promo-tor still does not generate marketing copy itself. The agent lives in promo-tor rather than promo-kit because it needs state over time (metrics, schedule, history of accepted and rejected proposals), which promo-kit deliberately does not hold (promo-kit D1). An agent failure never affects publishing of already-approved items. *(Alternative: an agent that acts directly within guardrails — rejected; it would break D2 and the "exactly what a human approved" guarantee.)*
+
+**D10 — Infrastructure choices.**
+- **Database and scheduler:** Postgres, hosted on **Neon**. The schedule lives in promo-tor's own tables and a small worker process polls for due work; there is no separate job queue. Rationale: at this volume the schedule is ordinary domain state, and a polling worker is the easiest thing to test with a controlled clock (EV-6, EV-7).
+- **Email provider:** **Resend** — a broadcast sent to a provider audience ID (D5).
+- **Asset store:** an **S3-compatible** object store, **Cloudflare R2** in production. The code targets the S3 API so the provider is configuration (D6).
+- **Agent model:** the Anthropic API, defaulting to **Claude Opus 5.5**. The model is configuration; the agent eval set (§12) is run across candidate models, and its results decide which model is used.
 
 ---
 
@@ -211,17 +218,19 @@ Proposals never target already-published items. The number of open proposals per
 
 ## 10. Open questions
 
-1. **Database and scheduler** — Postgres + a durable job queue, or something lighter at this volume?
-2. **Email provider** — which provider (e.g. Mailchimp, Postmark, Resend), and does the centre already use one?
-3. **Asset store and landing page domain** — which object store/CDN, and should landing pages live under a subdomain of the centre's own site?
-4. **Landing page expiry** — how long after the event, and removed or replaced with an "event has ended" page?
-5. **Default schedule offsets** — e.g. announce at creation, mid-cycle at the halfway point, last-call 48h before?
+1. ~~**Database and scheduler**~~ — *resolved:* Postgres on Neon with promo-tor's own polling worker (D10).
+2. ~~**Email provider**~~ — *resolved:* Resend (D10).
+3. **Asset store and landing page domain** — *store resolved:* S3-compatible, Cloudflare R2 (D10). *Still open:* should landing pages live under a subdomain of the centre's own site? (The public base URL is configuration.)
+4. **Landing page expiry** — how long after the event, and removed or replaced with an "event has ended" page? *Working default (configurable): 30 days, replaced.*
+5. **Default schedule offsets** — *working default (configurable):* announce on approval, mid-cycle at the halfway point between campaign creation and the event, last-call 48h before.
 6. ~~**Sold-out behaviour**~~ — *resolved:* pending items pause and the campaign agent proposes a "sold out / join the waitlist" replacement for approval (FR-6, FR-19).
 7. **Approval roles** — can any staff member approve, or only designated roles? (In Phase A the host decides and passes the actor.) The same rule applies to accepting proposals.
-8. **Agent model** — which LLM provider and model runs the campaign agent, and does it share promo-kit's provider configuration?
-9. **Agent triggers and cadence** — default run cadence, how long after publish to review a post, and which sales-pace changes count as a trigger.
-10. **Sales pace signal** — what exactly the host sends (tickets sold, capacity, revenue?) and how often.
-11. **Proposal notifications** — is the host webhook enough, or should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
+8. ~~**Agent model**~~ — *resolved:* Anthropic API, default Claude Opus 5.5; the final choice is made from eval results across candidate models (D10, §12).
+9. **Agent triggers and cadence** — *working default (configurable):* one run a day per active campaign; a review 24h after each post is published; a run when sales cross 50%, 75% or 90% of capacity.
+10. **Sales pace signal** — *working default:* the host sends tickets sold, capacity and an as-of time. How often is the host's choice.
+11. **Proposal notifications** — *working default:* the host webhook only. Should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
+
+"Working default" items are built as configuration with the stated default and still need confirming; the architecture doc (§19) lists them with the other choices made there.
 
 ---
 
@@ -238,7 +247,7 @@ Proposals never target already-published items. The number of open proposals per
 
 ## 12. Verification
 
-promo-tor generates no marketing copy of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters, the clock and the agent's LLM faked; no test publishes to a real platform or calls a real model.
+promo-tor generates no marketing copy of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters, the clock and the agent's LLM faked; none of these tests publishes to a real platform or calls a real model.
 
 - **EV-1 — No publish without approval.** An item without a valid approval is never sent to a channel. *(FR-3, FR-5, D2)*
 - **EV-2 — Approved bytes only.** The content sent to a channel hashes to the approved hash. *(D2)*
@@ -255,7 +264,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 - **EV-13 — Stale proposals expire.** A proposal whose slot has passed, whose base content or schedule changed, whose event facts changed, or whose event was cancelled or sold out cannot be accepted — so no proposal can publish after cancellation (EV-5). *(FR-17, D4, FR-6, FR-12)*
 - **EV-14 — Agent failure is isolated.** An agent error, timeout or exhausted budget does not delay or block any approved item's publish. *(NFR-8)*
 
-**Agent evals.** The *quality* of proposals is not an invariant. It is measured by an offline eval set of campaign scenarios (e.g. slow sales, underperforming post, sell-out, healthy campaign where no proposal is the right answer) scored for relevance, timeliness and restraint. The eval set is a release gate for changes to the agent's prompt, tools or model, not a per-commit test.
+**Agent evals.** The *quality* of proposals is not an invariant. It is checked by an eval set: a fixed golden set of campaign scenarios (e.g. slow sales, underperforming post, sell-out, healthy campaign where no proposal is the right answer) run through the real model. Each scenario is checked by objective, code-checkable assertions — no human or model judgment — for relevance (the proposal is of a kind the scenario accepts), timeliness (its slot is inside the valid window) and restraint (no proposal where none is expected). The eval set is a release gate for changes to the agent's prompt, tools or model, not a per-commit test. It can be run across several candidate models in one pass and reports each model's pass rate, cost and latency side by side; that comparison is how the agent's model is chosen (D10).
 
 ---
 
@@ -266,7 +275,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 1. Foundation: campaign store, promo-kit client, edit/version/approve (FR-1–FR-3), API auth, event-change intake (FR-6), audit trail (FR-14), host webhooks (FR-13).
 2. Scheduler and publish pipeline (FR-4, FR-5, FR-12) with a fake channel.
 3. Landing page + poster hosting (FR-8, FR-9).
-4. Email (FR-10).
+4. Email (FR-10), including the encrypted connection store and the provider API-key connection (FR-7).
 5. X (FR-7, FR-11).
 6. Instagram (FR-7, FR-11).
 7. Campaign agent: metrics intake (FR-15), agent triggers and runs (FR-16), proposals and review (FR-17, FR-18), sold-out replacement (FR-19), agent evals. Depends on the scheduler (A.2) and at least one live channel; channel metrics are added per channel as each ships.
