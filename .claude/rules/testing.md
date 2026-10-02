@@ -24,9 +24,11 @@ the repo is docs-only and there is nothing for `make check` to run.
 `make check` is the hard pre-commit gate — it runs lint, type-check, and tests. Run it before
 every commit. If it fails, diagnose and fix before continuing; never bypass it.
 
-**No test ever publishes to a real platform, sends a real email or calls a real LLM.** Channel
-adapters (X, Instagram, email provider, asset store), promo-kit and the campaign agent's model are
-faked or recorded; the clock is controlled. The suite must run offline.
+**No test ever publishes to a real platform or sends a real email, and no test in `make check`
+calls a real LLM.** Channel adapters (X, Instagram, email provider, asset store), promo-kit and the
+campaign agent's model are faked or recorded; the clock is controlled. The suite must run offline.
+The one exception is the agent eval set (`make test-eval`, below): it calls the real model and is
+never part of `make check`.
 
 ## Test mandate
 

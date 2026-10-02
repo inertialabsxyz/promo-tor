@@ -247,7 +247,7 @@ Proposals never target already-published items. The number of open proposals per
 
 ## 12. Verification
 
-promo-tor generates no marketing copy of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters, the clock and the agent's LLM faked; no test publishes to a real platform or calls a real model.
+promo-tor generates no marketing copy of its own — quality of content is promo-kit's concern (promo-kit §12). promo-tor's correctness is about **invariants**: it must never publish something it should not, and never publish something twice. These are enforced as deterministic tests run on every commit, with channel adapters, the clock and the agent's LLM faked; none of these tests publishes to a real platform or calls a real model.
 
 - **EV-1 — No publish without approval.** An item without a valid approval is never sent to a channel. *(FR-3, FR-5, D2)*
 - **EV-2 — Approved bytes only.** The content sent to a channel hashes to the approved hash. *(D2)*

@@ -57,8 +57,10 @@ Step 7 (single agent):   A.8 — Integration and verification
 
 - **Rules.** `CLAUDE.md` and `.claude/rules/` apply to every phase. Read them first.
 - **Quality gate.** `make check` must pass before every commit (`.claude/rules/testing.md`).
-- **Tests.** Every feature commit ships a test. No test publishes to a real platform, sends a
-  real email or calls a real LLM; the suite runs offline.
+- **Tests.** Every feature commit ships a test. No test publishes to a real platform or sends a
+  real email, and nothing in `make check` calls a real LLM; the suite runs offline. The one
+  exception is the agent eval set (`make test-eval`, A.7), which calls the real model and is not
+  part of `make check`.
 - **Commits.** `type(scope): description`, one logical change each (`.claude/rules/commits.md`).
 - **Branches.** `feat/phase-<id>-<short-name>`, e.g. `feat/phase-a2-scheduler`.
 - **Finishing.** Every phase ends with the review gate and a draft PR to `main` with the agent

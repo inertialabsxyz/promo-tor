@@ -579,6 +579,8 @@ outcome; agent tokens used and cost.
 - **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For
   EV-8, EV-9 and EV-10, each channel or area adds its own module (e.g. `test_ev08_<channel>.py`,
   `test_ev10_metrics.py`), so parallel phases do not edit the same file.
+- **Evals.** `tests/eval/` is separate (§14.5): the only tests that call a real model, run by
+  `make test-eval` and never by `make test` or `make check`.
 
 | Invariant | First added in |
 |---|---|

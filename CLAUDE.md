@@ -46,7 +46,8 @@ promo-kit (`github.com/inertialabsxyz/promo-kit`) generates drafts and stays sta
 never re-implements generation; edits and regeneration go through promo-kit's API. Content-quality
 evaluation is promo-kit's concern; promo-tor's correctness is its publishing invariants (§12). The
 campaign agent's new or rewritten content also comes from promo-kit's regenerate endpoint; the
-quality of its proposals is measured by an offline eval set (§12), not per-commit tests.
+quality of its proposals is measured by the agent eval set (`make test-eval`, §12), not per-commit
+tests.
 
 ## Working conventions
 
@@ -87,8 +88,9 @@ with the Phase A foundation; until then the repo is docs-only.
 
 - Every feature commit ships with a test; every bug fix ships with a regression test.
 - Requirements are the source of truth — implement exactly what `docs/` specifies, no more.
-- No test publishes to a real platform, sends a real email or calls a real LLM — channels, the
-  clock and the agent's model are faked.
+- No test publishes to a real platform or sends a real email, and nothing in `make check` calls a
+  real LLM — channels, the clock and the agent's model are faked. The one exception is the agent
+  eval set (`make test-eval`), which calls the real model and is never part of `make check`.
 - Validate untrusted input at the API boundary (including signature-verified host webhooks);
   trust internal types.
 - Channel tokens and provider keys are server-side only — never echoed in responses or logs.
