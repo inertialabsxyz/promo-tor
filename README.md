@@ -18,6 +18,10 @@ Nothing goes out without a human approval, and what goes out is byte-for-byte wh
 If the event's date, venue or price changes, affected approvals are voided; if it is cancelled,
 everything still pending stops.
 
+Once a campaign is live, a **campaign agent** watches post metrics, email stats and ticket sales
+pace, and proposes adjustments — an extra post, a new time, a rewritten variant, a "sold out"
+replacement. Nothing it proposes goes out until staff accept it; accepting is the approval.
+
 ## Status
 
 **Requirements stage — no code yet.** The spec is
