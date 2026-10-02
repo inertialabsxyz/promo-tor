@@ -33,6 +33,8 @@ log = structlog.get_logger(__name__)
 _ADDRESS = r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+"
 # `news@centre.example` or `The Centre <news@centre.example>`, on one line.
 _FROM_ADDRESS = re.compile(rf"^(?:{_ADDRESS}|[^<>\r\n]*[^<>\s] <{_ADDRESS}>)$")
+# A key goes out in an `Authorization` header: visible ASCII only.
+_API_KEY = re.compile(r"[\x21-\x7e]+")
 
 
 async def list_connections(
@@ -59,8 +61,14 @@ async def connect_email(
     # Before anything can log it: the key is masked from here on (EV-9).
     register_secret(api_key.get_secret_value())
     from_address = from_address.strip()
-    if not api_key.get_secret_value().strip():
+    key = api_key.get_secret_value().strip()
+    if not key:
         raise ValidationFailed(details=[_invalid("api_key", "the API key is empty")])
+    if not _API_KEY.fullmatch(key):
+        # It could never be sent: the HTTP client refuses the header, and its error quotes it.
+        raise ValidationFailed(
+            details=[_invalid("api_key", "the API key has a space or a character no key has")]
+        )
     if not _FROM_ADDRESS.fullmatch(from_address):
         raise ValidationFailed(
             details=[_invalid("from_address", "not a sender address: use a@b.c or Name <a@b.c>")]
@@ -70,7 +78,7 @@ async def connect_email(
         session,
         organisation_id,
         ConnectionChannel.EMAIL,
-        credentials={"api_key": api_key.get_secret_value().strip()},
+        credentials={"api_key": key},
         # A provider API key carries no scopes.
         scopes=[],
         account_ref=from_address,

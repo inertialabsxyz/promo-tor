@@ -203,6 +203,46 @@ async def test_a_malformed_connect_request_is_a_400(
 
 
 @pytest.mark.parametrize(
+    "api_key",
+    [
+        # A line break inside a pasted key: the HTTP client refuses the header, and names it.
+        "re_test_Zk3vQ9pLm2Xa\n7Tn4Rb8Wc1Yd",
+        "re_test_Zk3vQ9pLm2Xa 7Tn4Rb8Wc1Yd",
+        "re_test_Zk3vQ9pLm2Xa\t7Tn4Rb8Wc1Yd",
+        "re_test_Zk3vQ9pLm2Xa\x7f7Tn4Rb8Wc1Yd",
+        # Not ASCII: it cannot be encoded into a header at all.
+        "re_test_Zk3vQ9pLm2Xaé7Tn4Rb8Wc1Yd",
+    ],
+)
+async def test_a_key_that_cannot_be_sent_in_a_header_is_a_400_and_nothing_is_stored(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, api_key: str
+) -> None:
+    """Such a key would never reach Resend: every send would end in a client-side error, the
+    item would wait out the grace window instead of failing with `connection_expired`, and the
+    error would carry part of the key (EV-9)."""
+    response = await put_email_connection(
+        client, org, {"api_key": api_key, "from_address": FROM_ADDRESS}
+    )
+
+    assert response.status_code == 400
+    body = response.json()
+    assert body["error"] == "validation_error"
+    assert [detail["loc"] for detail in body["details"]] == [["body", "api_key"]]
+    assert "re_test_Zk3vQ9pLm2Xa" not in response.text
+    assert "7Tn4Rb8Wc1Yd" not in response.text
+    assert await _row(rt, org) is None
+
+
+async def test_whitespace_around_a_pasted_key_is_dropped(
+    client: httpx.AsyncClient, org: Org, rt: Runtime
+) -> None:
+    await connect_email(client, org, api_key=f"  {API_KEY}\n")
+    row = await _row(rt, org)
+    assert row is not None
+    assert crypto.decrypt_credentials(rt.settings, row.credentials_enc) == {"api_key": API_KEY}
+
+
+@pytest.mark.parametrize(
     "from_address", ["news@centre.test", "The Centre <news@centre.test>", "  news@centre.test  "]
 )
 async def test_a_plain_or_named_sender_is_accepted(
