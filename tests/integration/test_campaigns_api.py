@@ -289,7 +289,7 @@ async def test_new_campaign_with_changed_facts_voids_the_older_campaigns_approva
     client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], event: dict[str, Any]
 ) -> None:
     x_post = await approve(client, org, find_item(campaign, "social", "x", "announce"))
-    assert x_post["status"] == "approved"
+    assert x_post["status"] == "scheduled"
 
     changed = {**event, "venue": "The Great Hall"}
     response = await client.post("/v1/campaigns", json={"event": changed}, headers=org.headers)
