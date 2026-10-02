@@ -16,16 +16,14 @@ from tests.stub_checks import (
 )
 
 from promotor.channels import landing
-from promotor.hosting import expiry, poster
+from promotor.hosting import expiry
 from promotor.hosting import landing as hosting_landing
 
 PHASE = "A.3"
 HOOKS = ("replace_with_cancelled",)
 
 
-@pytest.mark.parametrize(
-    "module", [landing, hosting_landing, poster, expiry], ids=lambda m: m.__name__
-)
+@pytest.mark.parametrize("module", [landing, hosting_landing, expiry], ids=lambda m: m.__name__)
 async def test_every_function_is_a_stub_or_a_hook(module: Any) -> None:
     await assert_module_is_stubbed(
         module, PHASE, hooks=HOOKS if module is expiry else (), adapter_only=module is landing
