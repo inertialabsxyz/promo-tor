@@ -21,6 +21,7 @@ def test_defaults_match_the_architecture(monkeypatch: pytest.MonkeyPatch) -> Non
     settings = _settings()
     assert settings.environment == "development"
     assert settings.worker_tick_seconds == 30
+    assert settings.worker_metrics_port is None
     assert settings.promokit_timeout_seconds == 120
     assert settings.enabled_channels == ["landing", "email", "x", "instagram"]
     assert settings.email_provider == "resend"
@@ -48,7 +49,7 @@ def test_defaults_match_the_architecture(monkeypatch: pytest.MonkeyPatch) -> Non
 def test_every_architecture_setting_is_a_field() -> None:
     expected = {
         "environment", "database_url", "database_url_direct", "credentials_encryption_keys",
-        "worker_tick_seconds", "promokit_base_url", "promokit_api_key",
+        "worker_tick_seconds", "worker_metrics_port", "promokit_base_url", "promokit_api_key",
         "promokit_timeout_seconds", "enabled_channels", "email_provider", "mid_cycle_fraction",
         "last_call_offset_seconds", "publish_grace_seconds", "publishing_timeout_seconds",
         "asset_store_endpoint", "asset_store_bucket", "asset_store_access_key",

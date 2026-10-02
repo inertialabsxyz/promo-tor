@@ -5,6 +5,9 @@ the others (EV-14); a task that is still a stub (`NotImplementedError`) is skipp
 runs in the background with its own time limit, so a slow or failing agent run never delays
 publishing (NFR-8).
 
+The worker is a separate process from the api, so it serves its own Prometheus metrics — items
+published and failed, webhook deliveries, agent runs — on `Settings.worker_metrics_port`.
+
 Run with `python -m promotor.worker`.
 """
 
@@ -15,6 +18,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import structlog
+from prometheus_client import start_http_server
 
 from promotor.agent import triggers
 from promotor.config import Settings
@@ -22,7 +26,7 @@ from promotor.connections import oauth
 from promotor.db.session import wait_for_database
 from promotor.hosting import expiry
 from promotor.metrics import service as metrics
-from promotor.observability import bind_correlation_id, configure_logging
+from promotor.observability import REGISTRY, bind_correlation_id, configure_logging
 from promotor.proposals import service as proposals
 from promotor.publisher import pipeline
 from promotor.runtime import Runtime, build_runtime
@@ -108,9 +112,28 @@ async def run(rt: Runtime, stop: asyncio.Event) -> None:
     log.info("worker_stopped")
 
 
+def start_metrics_server(settings: Settings) -> Callable[[], None] | None:
+    """Serve the worker's metrics (NFR-5) on `Settings.worker_metrics_port`, if it is set.
+
+    Returns a function that stops the server, or None if no port is configured.
+    """
+    if settings.worker_metrics_port is None:
+        return None
+    server, thread = start_http_server(settings.worker_metrics_port, registry=REGISTRY)
+    log.info("worker_metrics_started", port=server.server_port)
+
+    def stop() -> None:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    return stop
+
+
 async def main() -> None:
     rt = build_runtime()
     configure_logging(rt.settings)
+    stop_metrics = start_metrics_server(rt.settings)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
@@ -120,6 +143,8 @@ async def main() -> None:
             await wait_for_database(rt.engine)
         await run(rt, stop)
     finally:
+        if stop_metrics is not None:
+            stop_metrics()
         await rt.aclose()
 
 

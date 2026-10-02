@@ -1,13 +1,15 @@
 """The worker's tick loop (architecture §10.4)."""
 
 import asyncio
+import socket
+import urllib.request
 from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
 from tests.fakes.clock import FakeClock
 
-from promotor import worker
+from promotor import observability, worker
 from promotor.config import Settings
 from promotor.runtime import Runtime
 from promotor.worker import PERIODIC_TASKS, PeriodicTask
@@ -106,6 +108,28 @@ async def test_a_background_task_does_not_block_the_tick_and_is_time_limited(rt:
     await worker.tick(rt, NOW, tasks)
     assert ran == ["publish", "slow", "publish"]
     await asyncio.wait_for(worker.wait_for_background(), timeout=1)
+
+
+def test_the_worker_serves_its_own_metrics_when_a_port_is_set(rt: Runtime) -> None:
+    assert worker.start_metrics_server(rt.settings) is None
+
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    rt.settings.worker_metrics_port = port
+    observability.WEBHOOK_DELIVERIES.labels(outcome="delivered").inc()
+    stop = worker.start_metrics_server(rt.settings)
+    assert stop is not None
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=5) as response:
+            body = response.read().decode()
+    finally:
+        stop()
+    # The same registry the worker's tasks increment.
+    assert 'promotor_webhook_deliveries_total{outcome="delivered"}' in body
+    assert "promotor_items_published_total" in body
+    with pytest.raises(OSError):
+        urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=1)
 
 
 async def test_run_ticks_until_stopped(rt: Runtime, monkeypatch: pytest.MonkeyPatch) -> None:

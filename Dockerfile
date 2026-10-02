@@ -17,6 +17,7 @@ RUN pip install .
 RUN useradd --system --no-create-home promotor
 USER promotor
 
+# 8000: the api. The worker serves metrics on PROMOTOR_WORKER_METRICS_PORT, if set.
 EXPOSE 8000
 # Requests are logged as JSON by the app itself, with a correlation ID.
 CMD ["uvicorn", "promotor.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
