@@ -75,7 +75,7 @@ src/promotor/
   db/models.py, session.py  SQLAlchemy models (§4)                          A.1  frozen
   db/migrations/            Alembic                                         A.1  frozen
   api/app.py, deps.py, errors.py                                            A.1  frozen
-  api/routes/campaigns.py, items.py, events.py, audit.py, health.py         A.1
+  api/routes/campaigns.py, items.py, blobs.py, events.py, audit.py, health.py   A.1
   api/routes/schedule.py                                                    A.2
   api/routes/connections.py                                                 A.4 (OAuth parts: A.5, A.6)
   api/routes/sales.py, proposals.py                                         A.7
@@ -220,6 +220,9 @@ No table has a column for a recipient's name, address or any other personal data
   item's current hash, or not the event's current facts version — so a screen that predates a
   fact change cannot re-approve content whose text did not change. An approval is **valid**
   when it is not voided and its hash equals the current version's hash.
+  Once an event is `sold_out`, the approve call is a `409`: nothing more is approved for it
+  directly. Accepting a proposal (§14.4) still approves — that is how the sold-out replacement
+  gets out — and an item paused by the sell-out keeps its approval for staff to resume.
 - **Edits.** Any new version of an unpublished item voids its approval and returns it to
   `draft`. A published item's content cannot be changed (`409`); nor can one that is
   `publishing` or `cancelled`. Saving content identical to the current version creates no
@@ -277,6 +280,7 @@ the location, message and type of each error and never echo the request's values
 | `POST /campaigns` | create a campaign from an event (FR-1) | A.1 |
 | `GET /campaigns`, `GET /campaigns/{id}` | list (filter `host_event_ref`), read with items | A.1 |
 | `GET /items/{id}`, `GET /items/{id}/versions` | read an item, its versions | A.1 |
+| `GET /blobs/{sha256}` | the poster image with this hash, for review; only a poster of the organisation's own campaigns | A.1 |
 | `PUT /items/{id}/content` | edit: new version (FR-2) | A.1 |
 | `POST /campaigns/{id}/assets/{asset}/regenerate` | regenerate `social`, `email`, `landing` or `poster`; body `tweak_hint`, optional `item_ids` (FR-2) | A.1 |
 | `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version` (FR-3) | A.1 |
@@ -315,6 +319,7 @@ date-time is a `400`. Every date-time in a request or response is ISO 8601 with 
 - `cancelled` — event and campaign become `cancelled`; every unpublished item becomes
   `cancelled`. A published landing page is replaced with a "cancelled" page (A.3).
 - `sold_out` — event becomes `sold_out`; every `approved` or `scheduled` item becomes `paused`.
+  From then on items of the event cannot be approved directly (§5).
 
 Published items are never changed. When an inbound change affects an event that has published
 items, the host is told which (FR-6).
@@ -684,6 +689,9 @@ These go beyond what the requirements state. Each is built as described unless c
     a changed fact becomes `needs_reapproval` — approved or not — because its content was
     written from the old facts (§8.1). Two date-times for the same instant at different offsets
     count as a change: the local time staff approved is different.
-13. **The API does not serve the poster image before it is published.** promo-tor stores the
-    bytes and returns the poster's hash; §7 has no endpoint that returns an unpublished poster,
-    so the review UI cannot show it until A.3 hosts it. If it must, that is an addition to §7.
+13. **The API serves the poster image for review** (`GET /blobs/{sha256}`), so staff can see
+    what they approve before A.3 hosts anything publicly. It is authenticated like every other
+    call, so the host's UI fetches it server-side or with its key, not from a public URL.
+14. **A sold-out event takes no new direct approvals.** Drafts and items sent back for
+    re-approval stay unapproved; the sold-out replacement is approved by accepting its proposal.
+    A sold-out event never returns to `active`, so this is final for the event.
