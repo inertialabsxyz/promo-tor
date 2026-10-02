@@ -66,7 +66,8 @@ async def test_each_item_is_approved_individually(
     await approve(client, org, find_item(campaign, "landing"))
     after = (await client.get(f"/v1/campaigns/{campaign['id']}", headers=org.headers)).json()
     statuses = {i["kind"]: i["status"] for i in after["items"] if i["kind"] != "social"}
-    assert statuses == {"poster": "draft", "landing": "approved", "email": "draft"}
+    # The landing page's slot is "on approval", so approving it schedules it (architecture §6).
+    assert statuses == {"poster": "draft", "landing": "scheduled", "email": "draft"}
 
 
 async def test_approving_with_a_stale_hash_is_a_409(
@@ -173,7 +174,8 @@ async def test_nothing_is_approved_directly_once_the_event_has_sold_out(
     # The one way in is an accepted proposal: the sold-out replacement (FR-19).
     await approve_as_accepted_proposal(rt, draft)
     replacement = await get_item(client, org, draft["id"])
-    assert replacement["status"] == "approved"
+    # Approved, and so scheduled for its default slot.
+    assert replacement["status"] == "scheduled"
     assert replacement["approval"]["valid"] is True
 
 

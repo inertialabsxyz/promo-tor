@@ -160,7 +160,7 @@ async def test_only_items_that_depend_on_the_changed_fact_are_voided(
     await signed_post(
         CHANGES, {"delivery_id": "d-1", "type": "updated", "event": {**event, "price": "€15"}}
     )
-    assert (await get_item(client, org, independent["id"]))["status"] == "approved"
+    assert (await get_item(client, org, independent["id"]))["status"] == "scheduled"
     assert await _has_valid_approval(rt, independent["id"])
     assert (await get_item(client, org, dependent["id"]))["status"] == "needs_reapproval"
     assert not await _has_valid_approval(rt, dependent["id"])

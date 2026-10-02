@@ -162,7 +162,7 @@ async def test_a_new_poster_voids_the_approval_of_every_item_that_shows_it(
             await _assert_voided(rt, client, org, item["id"], approved[item["id"]]["content_hash"])
         else:
             # X posts and the email do not show the poster: their approvals stand.
-            assert item["status"] == "approved"
+            assert item["status"] in ("approved", "scheduled")
             assert item["approval"]["valid"] is True
             assert await _has_valid_approval(rt, item["id"])
 

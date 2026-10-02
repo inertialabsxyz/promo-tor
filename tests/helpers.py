@@ -106,11 +106,15 @@ async def force_published(rt: Runtime, item_id: str) -> None:
 
 
 async def force_scheduled(rt: Runtime, item_id: str) -> None:
-    """Give an approved item a slot, as the scheduler will (Phase A.2)."""
+    """Make sure an approved item is `scheduled`: one the scheduler left `approved` because it
+    has no slot (the email) is given one."""
     from promotor.campaigns import lifecycle
     from promotor.db.models import CampaignItem
+    from promotor.schemas.enums import ItemStatus
 
     async with session_scope(rt.sessionmaker) as session:
         item = await session.get_one(CampaignItem, uuid.UUID(item_id))
+        if lifecycle.status_of(item) == ItemStatus.SCHEDULED:
+            return
         item.scheduled_at = rt.clock.now()
         lifecycle.mark_scheduled(item)

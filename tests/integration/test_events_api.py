@@ -355,7 +355,7 @@ async def test_a_second_sold_out_notification_pauses_nothing_more(
     replacement = find_item(campaign, "social", "x", "announce")
     await approve_as_accepted_proposal(rt, replacement)
     await signed_post(CHANGES, {"delivery_id": "d-2", "type": "sold_out"})
-    assert (await get_item(client, org, replacement["id"]))["status"] == "approved"
+    assert (await get_item(client, org, replacement["id"]))["status"] == "scheduled"
 
 
 async def test_a_fact_change_voids_a_paused_items_approval(
