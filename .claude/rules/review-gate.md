@@ -94,6 +94,7 @@ A change to `docs/`, `CLAUDE.md` or `.claude/` goes through the same gate with t
   consistent with the existing decisions (D-N), requirements (FR-N / NFR-N) and invariants (EV-N);
   that every new requirement has a verification (an invariant or an eval) and a delivery phase
   (§13); and that `CLAUDE.md`, `.claude/rules/` and `README.md` still agree with the spec.
+  Fix any gap found.
 - Fixes are committed as `docs(scope): <description>`.
 - Report `make check`, invariants and agent evals as `N/A (docs-only)`.
 
