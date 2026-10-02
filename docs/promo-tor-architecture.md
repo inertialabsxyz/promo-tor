@@ -492,7 +492,7 @@ pending run per campaign and trigger type exists at a time.
   `Settings.agent_max_open_proposals` open, or if the target is published.
 - **Fresh** means: status `open`; the proposed slot has not passed; the target's current
   version and slot equal the snapshot; the event's `facts_version` and `status` equal the
-  snapshot; the event is not `cancelled`; the target is not `cancelled`.
+  snapshot; the event is not `cancelled`; the target is neither published nor `cancelled`.
 - **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`.
 - **Accept.** In one transaction: re-check freshness (`409` if stale, EV-13); then
   - `new_post` → create the item and version, approve it, schedule it;
