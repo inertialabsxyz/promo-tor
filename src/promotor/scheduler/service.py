@@ -283,7 +283,10 @@ async def _kill_switch(
                 scope,
             )
             .order_by(Campaign.created_at, Campaign.id)
-            .with_for_update()
+            # FOR NO KEY UPDATE: enough to change `kill_switch_at`, and it does not block the
+            # pipeline, which holds an item's row lock while it inserts an audit record that
+            # references the campaign. FOR UPDATE would deadlock with it.
+            .with_for_update(key_share=True)
         )
     ).all()
     cancelled: list[CampaignItem] = []

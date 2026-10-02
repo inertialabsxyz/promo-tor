@@ -608,6 +608,43 @@ async def test_the_event_kill_switch_for_an_unknown_event_is_a_404(
     assert after["kill_switch_at"] is None
 
 
+async def test_the_kill_switch_does_not_deadlock_with_a_pipeline_holding_an_item(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any]
+) -> None:
+    import asyncio
+
+    from promotor.audit import service as audit
+    from promotor.auth import SYSTEM_ACTOR
+
+    email = await approve(client, org, find_item(campaign, "email"))
+    async with rt.sessionmaker() as session:
+        # The pipeline's order: lock the item, then write an audit record for it, which takes
+        # a key-share lock on the campaign row.
+        await session.scalar(
+            select(CampaignItem).where(CampaignItem.id == uuid.UUID(email["id"])).with_for_update()
+        )
+        # The kill switch's order: the campaign, then its items — it now waits for the item.
+        kill = asyncio.create_task(post(client, org, "/v1/organisation/cancel-pending"))
+        await asyncio.sleep(0.3)
+        assert not kill.done()
+        await asyncio.wait_for(
+            audit.record(
+                session,
+                organisation_id=org.id,
+                campaign_id=uuid.UUID(campaign["id"]),
+                item_id=uuid.UUID(email["id"]),
+                action="item.published",
+                actor=SYSTEM_ACTOR,
+                at=rt.clock.now(),
+            ),
+            timeout=5,
+        )
+        await session.commit()
+    response = await asyncio.wait_for(kill, timeout=5)
+    assert response.status_code == 200
+    assert email["id"] in response.json()["cancelled_item_ids"]
+
+
 # --- Auth and organisation scoping ----------------------------------------------------------
 
 ZERO = "00000000-0000-0000-0000-000000000000"
