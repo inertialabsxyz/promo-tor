@@ -60,6 +60,27 @@ async def approve(client: httpx.AsyncClient, org: Org, item: dict[str, Any]) -> 
     return body
 
 
+async def approve_as_accepted_proposal(rt: Runtime, item: dict[str, Any]) -> None:
+    """Approve the way proposal acceptance will (Phase A.7): the one path that may approve on a
+    sold-out event."""
+    from promotor.approvals import service as approvals
+    from promotor.auth import Actor
+    from promotor.db.models import CampaignItem
+    from promotor.schemas.enums import ActorType
+
+    async with session_scope(rt.sessionmaker) as session:
+        row = await session.get_one(CampaignItem, uuid.UUID(item["id"]))
+        await approvals.approve(
+            rt,
+            session,
+            row,
+            content_hash=item["content_hash"],
+            facts_version=item["facts_version"],
+            actor=Actor(ActorType.STAFF, "staff-42"),
+            allow_sold_out=True,
+        )
+
+
 async def get_item(client: httpx.AsyncClient, org: Org, item_id: str) -> dict[str, Any]:
     response = await client.get(f"/v1/items/{item_id}", headers=org.headers)
     assert response.status_code == 200, response.text

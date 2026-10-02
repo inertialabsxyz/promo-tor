@@ -9,7 +9,15 @@ from sqlalchemy import select
 from tests.conftest import SignedPost
 from tests.fakes.clock import FakeClock
 from tests.fakes.host import FakeHost
-from tests.helpers import Org, approve, find_item, force_published, force_scheduled, get_item
+from tests.helpers import (
+    Org,
+    approve,
+    approve_as_accepted_proposal,
+    find_item,
+    force_published,
+    force_scheduled,
+    get_item,
+)
 
 from promotor import auth
 from promotor.db.models import WebhookOutbox
@@ -339,10 +347,13 @@ async def test_a_second_sold_out_notification_pauses_nothing_more(
     client: httpx.AsyncClient,
     org: Org,
     campaign: dict[str, Any],
+    rt: Runtime,
 ) -> None:
     await signed_post(CHANGES, {"delivery_id": "d-1", "type": "sold_out"})
-    # Approved after the sell-out — as the sold-out replacement will be (FR-19).
-    replacement = await approve(client, org, find_item(campaign, "social", "x", "announce"))
+    # Approved after the sell-out, through an accepted proposal — as the sold-out replacement
+    # will be (FR-19).
+    replacement = find_item(campaign, "social", "x", "announce")
+    await approve_as_accepted_proposal(rt, replacement)
     await signed_post(CHANGES, {"delivery_id": "d-2", "type": "sold_out"})
     assert (await get_item(client, org, replacement["id"]))["status"] == "approved"
 

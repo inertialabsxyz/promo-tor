@@ -6,7 +6,14 @@ import httpx
 from sqlalchemy import select
 from tests.conftest import SignedPost
 from tests.fakes.clock import FakeClock
-from tests.helpers import Org, approve, find_item, force_published, get_item
+from tests.helpers import (
+    Org,
+    approve,
+    approve_as_accepted_proposal,
+    find_item,
+    force_published,
+    get_item,
+)
 
 from promotor.channels.base import ConstraintViolation
 from promotor.db.models import Approval
@@ -143,6 +150,51 @@ async def test_an_approval_must_name_the_facts_version(
     ahead = await _approve(client, org, item, facts_version=2)
     assert (ahead.status_code, ahead.json()["error"]) == (409, "facts_changed")
     assert (await get_item(client, org, item["id"]))["status"] == "draft"
+
+
+async def test_nothing_is_approved_directly_once_the_event_has_sold_out(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    await signed_post("/v1/events/evt-1001/changes", {"delivery_id": "d-1", "type": "sold_out"})
+    draft = find_item(campaign, "social", "x", "lastcall")
+    response = await _approve(client, org, draft)
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "event_sold_out",
+        "details": {"host_event_ref": "evt-1001"},
+    }
+    after = await get_item(client, org, draft["id"])
+    assert (after["status"], after["approval"]) == ("draft", None)
+
+    # The one way in is an accepted proposal: the sold-out replacement (FR-19).
+    await approve_as_accepted_proposal(rt, draft)
+    replacement = await get_item(client, org, draft["id"])
+    assert replacement["status"] == "approved"
+    assert replacement["approval"]["valid"] is True
+
+
+async def test_an_item_edited_after_the_sell_out_cannot_be_reapproved_directly(
+    client: httpx.AsyncClient,
+    org: Org,
+    campaign: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    approved = await approve(client, org, find_item(campaign, "email"))
+    await signed_post("/v1/events/evt-1001/changes", {"delivery_id": "d-1", "type": "sold_out"})
+    edited = (
+        await client.put(
+            f"/v1/items/{approved['id']}/content",
+            json={"content": {"subject": "Last few!", "body_html": "<p>{{unsubscribe}}</p>"}},
+            headers=org.headers,
+        )
+    ).json()
+    assert edited["status"] == "draft"
+    response = await _approve(client, org, edited)
+    assert (response.status_code, response.json()["error"]) == (409, "event_sold_out")
 
 
 async def test_malformed_hash_is_a_400(

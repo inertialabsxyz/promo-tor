@@ -67,7 +67,10 @@ async def accept(
     content: Mapping[str, Any] | None,
     actor: Actor,
 ) -> Proposal:
-    """Apply a fresh proposal as the acting user; a stale one is a `409` (EV-12, EV-13)."""
+    """Apply a fresh proposal as the acting user; a stale one is a `409` (EV-12, EV-13).
+
+    Content is approved through `approvals.approve` with the proposal's `facts_version`, and
+    with `allow_sold_out=True`: acceptance is the only way to approve on a sold-out event."""
     raise NotImplementedError("Phase A.7")
 
 

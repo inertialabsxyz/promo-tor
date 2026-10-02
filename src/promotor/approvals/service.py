@@ -20,6 +20,7 @@ from promotor.channels import registry
 from promotor.db.models import Approval, Campaign, CampaignItem, ContentVersion, Event
 from promotor.runtime import Runtime
 from promotor.scheduler import service as scheduler
+from promotor.schemas.enums import EventStatus
 
 log = structlog.get_logger(__name__)
 
@@ -87,12 +88,17 @@ async def approve(
     content_hash: str,
     facts_version: int,
     actor: Actor,
+    allow_sold_out: bool = False,
 ) -> Approval:
     """Approve the item's current content for `actor`.
 
     `content_hash` and `facts_version` are what the approver saw. If the item's content now has
     a different hash, or the event's facts have changed since, the call is a `409` — so nobody
     approves content they have not seen, or content checked against facts that no longer hold.
+
+    Once an event has sold out, nothing more is approved for it directly (`409`). The one way in
+    is an accepted proposal — the sold-out replacement (FR-19) — whose acceptance passes
+    `allow_sold_out=True`.
     """
     if actor.ref is None:
         raise Conflict("approver_required", "an approval must name the approver (X-Actor)")
@@ -114,6 +120,8 @@ async def approve(
         )
     campaign = await session.get_one(Campaign, item.campaign_id)
     event = await session.get_one(Event, campaign.event_id)
+    if event.status == EventStatus.SOLD_OUT and not allow_sold_out:
+        raise Conflict("event_sold_out", {"host_event_ref": event.host_event_ref})
     if event.facts_version != facts_version:
         raise Conflict(
             "facts_changed",
