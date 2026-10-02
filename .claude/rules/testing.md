@@ -21,6 +21,10 @@ make install     # one-time setup: pip install -e ".[dev]"
 The Makefile does not exist until the Phase A foundation lands (requirements §13). Until then
 the repo is docs-only and there is nothing for `make check` to run.
 
+`make install` installs into the active Python environment. On a fresh checkout, create and
+activate a virtualenv (Python ≥ 3.11) and run it once; every other target, and bare commands such
+as `pytest …` or `python -m promotor.admin …`, assume that environment is active.
+
 `make check` is the hard pre-commit gate — it runs lint, type-check, and tests. Run it before
 every commit. If it fails, diagnose and fix before continuing; never bypass it.
 

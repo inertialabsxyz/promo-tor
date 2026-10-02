@@ -103,7 +103,9 @@ and host webhooks. It does not schedule or publish anything.
 ### Verification
 
 ```bash
-make install && make db-up && make migrate        # → migration applies cleanly to an empty database
+# in an activated virtualenv (Python ≥ 3.11):
+make install && make db-up && make migrate
+                                  # → migration applies cleanly to an empty database
 make check                        # → pass (lint + type-check + tests incl. invariants)
 pytest tests/invariants -q # → EV-3, EV-4, EV-9, EV-10 modules pass
 python -m promotor.admin create-org --name "Test centre"

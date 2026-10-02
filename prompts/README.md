@@ -56,6 +56,9 @@ Step 7 (single agent):   A.8 — Integration and verification
 ## Conventions shared by every phase
 
 - **Rules.** `CLAUDE.md` and `.claude/rules/` apply to every phase. Read them first.
+- **Environment.** On a fresh checkout, create and activate a virtualenv (Python ≥ 3.11) and run
+  `make install` once. The briefs' verification commands assume it is active
+  (`.claude/rules/testing.md`).
 - **Quality gate.** `make check` must pass before every commit (`.claude/rules/testing.md`).
 - **Tests.** Every feature commit ships a test. No test publishes to a real platform or sends a
   real email, and nothing in `make check` calls a real LLM; the suite runs offline. The one
