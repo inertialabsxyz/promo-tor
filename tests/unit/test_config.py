@@ -91,6 +91,13 @@ def test_values_come_from_prefixed_environment_variables(monkeypatch: pytest.Mon
     assert settings.agent_input_price_per_mtok is None
 
 
+def test_worker_metrics_port_must_be_a_real_port() -> None:
+    assert _settings(worker_metrics_port=9100).worker_metrics_port == 9100
+    for bad in (0, 65536):
+        with pytest.raises(ValidationError):
+            _settings(worker_metrics_port=bad)
+
+
 def test_unknown_channel_is_rejected() -> None:
     with pytest.raises(ValidationError):
         _settings(enabled_channels="landing,facebook")

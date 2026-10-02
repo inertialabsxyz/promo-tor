@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     credentials_encryption_keys: SecretStr | None = None
     worker_tick_seconds: float = Field(default=30, gt=0)
     # The worker serves its Prometheus metrics on this port. Unset: they are not exposed.
-    worker_metrics_port: int | None = Field(default=None, ge=0, le=65535)
+    worker_metrics_port: int | None = Field(default=None, ge=1, le=65535)
 
     # --- promo-kit ---
     promokit_base_url: str = "http://localhost:8001"
