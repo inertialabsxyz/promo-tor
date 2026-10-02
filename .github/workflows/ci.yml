@@ -1,0 +1,35 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: promotor
+          POSTGRES_PASSWORD: promotor
+          POSTGRES_DB: promotor
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U promotor -d promotor"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      PROMOTOR_DATABASE_URL: postgresql+psycopg://promotor:promotor@localhost:5432/promotor
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: make install
+      - run: make migrate
+      - run: make check
