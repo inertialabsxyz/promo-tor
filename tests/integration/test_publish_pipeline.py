@@ -27,12 +27,12 @@ from tests.scheduling import (
 from promotor.channels.base import (
     Checkpoint,
     ConstraintViolation,
+    ItemContent,
     PublishRequest,
     PublishResult,
     TransientError,
 )
 from promotor.channels.fake import FakeChannelAdapter
-from promotor.channels.landing import LandingAdapter
 from promotor.config import Settings
 from promotor.hashing import content_hash
 from promotor.publisher import pipeline
@@ -291,11 +291,21 @@ async def test_content_that_breaks_a_channel_constraint_is_not_sent(
     assert await attempts(rt, email["id"]) == []
 
 
+class _NotBuiltAdapter(FakeChannelAdapter):
+    """An adapter as a later phase's stub leaves it (architecture §3.1)."""
+
+    async def validate(self, content: ItemContent) -> list[ConstraintViolation]:
+        raise NotImplementedError("Phase A.N")
+
+    async def publish(self, request: PublishRequest, checkpoint: Checkpoint) -> PublishResult:
+        raise NotImplementedError("Phase A.N")
+
+
 async def test_an_item_for_a_channel_that_is_not_built_fails_with_channel_error(
     client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any]
 ) -> None:
     # A later phase's adapter is still a stub: its `publish` raises NotImplementedError.
-    rt.adapters[ChannelName.FAKE] = LandingAdapter(rt)
+    rt.adapters[ChannelName.FAKE] = _NotBuiltAdapter(rt)
     landing = await approve(client, org, find_item(campaign, "landing"))
     assert landing["status"] == "scheduled"
     await tick(rt)
