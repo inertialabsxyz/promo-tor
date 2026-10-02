@@ -104,56 +104,6 @@ async def test_unknown_routes_and_methods_use_the_error_shape(client: httpx.Asyn
     assert wrong_method.json()["error"] == "method_not_allowed"
 
 
-STUB_CALLS: list[tuple[str, str, dict[str, Any] | None, str]] = [
-    ("PUT", f"/v1/items/{ZERO}/schedule", {"scheduled_at": "2030-01-01T10:00:00+00:00"}, "A.2"),
-    ("PUT", f"/v1/items/{ZERO}/schedule", {"publish_now": True}, "A.2"),
-    ("POST", f"/v1/items/{ZERO}/pause", None, "A.2"),
-    ("POST", f"/v1/items/{ZERO}/resume", None, "A.2"),
-    ("POST", f"/v1/items/{ZERO}/cancel", None, "A.2"),
-    ("POST", "/v1/events/evt-1/cancel-pending", None, "A.2"),
-    ("POST", "/v1/organisation/cancel-pending", None, "A.2"),
-    ("GET", "/v1/connections", None, "A.4"),
-    ("DELETE", "/v1/connections/email", None, "A.4"),
-    (
-        "PUT",
-        "/v1/connections/email",
-        {"api_key": "re_test_key", "from_address": "news@centre.test"},
-        "A.4",
-    ),
-    ("POST", "/v1/connections/x/oauth/start", None, "A.5"),
-    ("POST", "/v1/connections/instagram/oauth/start", None, "A.5"),
-    ("GET", f"/v1/campaigns/{ZERO}/proposals", None, "A.7"),
-    ("GET", f"/v1/proposals/{ZERO}", None, "A.7"),
-    ("POST", f"/v1/proposals/{ZERO}/accept", {"content_hash": "0" * 64}, "A.7"),
-    ("POST", f"/v1/proposals/{ZERO}/reject", {"reason": "not our tone"}, "A.7"),
-]
-
-
-@pytest.mark.parametrize(("method", "path", "body", "phase"), STUB_CALLS)
-async def test_later_phase_routes_exist_and_answer_501(
-    client: httpx.AsyncClient,
-    org: Org,
-    method: str,
-    path: str,
-    body: dict[str, Any] | None,
-    phase: str,
-) -> None:
-    response = await client.request(method, path, json=body, headers=org.headers)
-    assert response.status_code == 501, response.text
-    assert response.json() == {"error": "not_implemented", "details": f"Phase {phase}"}
-
-
-async def test_the_sales_webhook_is_signed_and_reaches_its_stub(
-    signed_post: Any, client: httpx.AsyncClient, org: Org
-) -> None:
-    body = {"tickets_sold": 40, "capacity": 100, "as_of": "2026-10-02T09:00:00Z"}
-    unsigned = await client.post("/v1/events/evt-1/sales", json=body, headers=org.headers)
-    assert unsigned.status_code == 401
-    signed = await signed_post("/v1/events/evt-1/sales", body)
-    assert signed.status_code == 501
-    assert signed.json()["details"] == "Phase A.7"
-
-
 async def test_later_phase_routes_validate_their_bodies_before_the_stub(
     client: httpx.AsyncClient, org: Org
 ) -> None:

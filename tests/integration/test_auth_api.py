@@ -92,14 +92,13 @@ async def test_health_and_metrics_need_no_key(client: httpx.AsyncClient) -> None
     assert "promotor_webhook_deliveries_total" in metrics.text
 
 
-async def test_the_oauth_callback_carries_no_key_and_reaches_its_stub(
-    client: httpx.AsyncClient,
-) -> None:
+async def test_the_oauth_callback_needs_no_key(client: httpx.AsyncClient) -> None:
     # The platform's redirect cannot carry an API key; the organisation comes from `state`.
+    # (That the route exists is checked while it is a stub, in `test_stub_routes_a5.py`.)
     response = await client.get(
         "/v1/connections/x/oauth/callback", params={"state": "s", "code": "c"}
     )
-    assert response.status_code == 501
+    assert response.status_code not in (401, 404, 405)
 
 
 async def test_a_request_is_committed_before_its_response_is_sent(

@@ -28,7 +28,8 @@ EDITS: dict[str, dict[str, Any]] = {
         "body_html": "<p>Edited</p>",
         "json_ld": {"@type": "Event", "name": "Edited"},
     },
-    "email": {"subject": "Edited", "body_html": "<p>Edited</p>"},
+    # Keeps promo-kit's unsubscribe placeholder, which the email channel will require (A.4).
+    "email": {"subject": "Edited", "body_html": "<p>Edited</p><p>{{unsubscribe}}</p>"},
     "social": {"text": "Edited"},
 }
 PUBLISHABLE = [

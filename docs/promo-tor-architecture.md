@@ -614,6 +614,10 @@ outcome; agent tokens used and cost.
 - **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For
   EV-8, EV-9 and EV-10, each channel or area adds its own module (e.g. `test_ev08_<channel>.py`,
   `test_ev10_metrics.py`), so parallel phases do not edit the same file.
+- **Stub checks.** While a later phase's module or route is still a stub (§3.1), A.1's check of
+  it lives in a module named for the owning phase: `tests/unit/test_stubs_a<N>.py` and
+  `tests/integration/test_stub_routes_a<N>.py`. The phase that implements the module deletes
+  its own file, so no two phases edit the same one.
 - **Evals.** `tests/eval/` is separate (§14.5): the only tests that call a real model, run by
   `make test-eval` and never by `make test` or `make check`.
 
