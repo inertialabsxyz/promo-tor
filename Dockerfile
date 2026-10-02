@@ -1,0 +1,23 @@
+# One image, two commands (architecture §18):
+#   api     uvicorn promotor.api.app:create_app --factory --host 0.0.0.0 --port 8000   (default)
+#   worker  python -m promotor.worker
+# Migrations run as a release step: alembic upgrade head
+FROM python:3.13-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+COPY pyproject.toml alembic.ini ./
+COPY src ./src
+RUN pip install .
+
+RUN useradd --system --no-create-home promotor
+USER promotor
+
+# 8000: the api. The worker serves metrics on PROMOTOR_WORKER_METRICS_PORT, if set.
+EXPOSE 8000
+# Requests are logged as JSON by the app itself, with a correlation ID.
+CMD ["uvicorn", "promotor.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]

@@ -10,7 +10,7 @@ promo-tor owns what promo-kit deliberately does not: storage, content versions, 
 schedule, channel credentials, publishing and cleanup. It calls promo-kit over its HTTP API like
 any other host.
 
-**Status:** specified, no code yet. Spec: `docs/promo-tor-requirements.md` (what and why) and
+**Status:** Phase A.1 (foundation) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
 `docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)
@@ -81,8 +81,8 @@ expected output); sequential by default — parallelise only when independence i
 ### Quality gate
 
 `make check` (lint + type-check + test, including the invariant tests) **must pass before every
-commit** — no exceptions. If it fails, diagnose and fix before continuing. The Makefile arrives
-with the Phase A foundation; until then the repo is docs-only.
+commit** — no exceptions. If it fails, diagnose and fix before continuing. The integration and
+invariant tests need the local Postgres (`make db-up`).
 
 ### Golden rules
 

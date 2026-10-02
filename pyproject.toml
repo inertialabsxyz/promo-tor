@@ -1,0 +1,72 @@
+[project]
+name = "promotor"
+version = "0.1.0"
+description = "Takes a promo kit through review and approval, then publishes it on schedule"
+requires-python = ">=3.11"
+# Every dependency in docs/promo-tor-architecture.md §2, including those only later phases use,
+# so that no later phase edits this file.
+dependencies = [
+    "fastapi>=0.121",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.7",
+    "pydantic-settings>=2.4",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "psycopg[binary]>=3.2",
+    "alembic>=1.13",
+    "httpx>=0.27",
+    "boto3>=1.34",
+    "pillow>=10.4",
+    "jinja2>=3.1",
+    "nh3>=0.2.18",
+    "cryptography>=43",
+    "anthropic>=0.40",
+    "structlog>=24.4",
+    "prometheus-client>=0.20",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pytest-asyncio>=0.24",
+    "ruff",
+    "mypy",
+    "boto3-stubs[s3]",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+promotor = ["py.typed", "**/*.html", "**/*.j2", "**/*.mako"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+# ruff also formats Python code blocks in Markdown; the spec documents are not ours to reflow.
+extend-exclude = ["*.md"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# Generated CHECK constraints list every enum value on one line.
+"src/promotor/db/migrations/versions/*" = ["E501"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI's dependency markers are meant to be called in argument defaults.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Body"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
