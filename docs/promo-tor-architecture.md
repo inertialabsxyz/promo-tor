@@ -518,7 +518,8 @@ The evals follow the template's convention: pytest over a golden set, kept out o
   proposal history) with the expected outcome: which proposal kinds are acceptable, the valid
   window for a proposed slot, or that no proposal should be raised.
 - **Tests.** `tests/eval/` runs every scenario through the real `AnthropicAgentModel`, with
-  promo-kit faked and the model pinned by ID at a fixed, low temperature. Every assertion is
+  promo-kit faked and the model pinned by ID — and at a fixed, low temperature where the model
+  accepts one (current Opus and Sonnet models reject a non-default `temperature`). Every assertion is
   code-checkable — no human or model judgment: the proposal's kind is acceptable (relevance),
   its slot is inside the window (timeliness), nothing is proposed where nothing is expected
   and the open-proposal cap is respected (restraint), and no proposal targets a published item.
