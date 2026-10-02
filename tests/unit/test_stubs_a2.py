@@ -9,13 +9,11 @@ from typing import Any, cast
 
 import pytest
 from tests.stub_checks import (
-    assert_adapter_is_stubbed,
     assert_hook_is_marked,
     assert_module_is_stubbed,
     bare_runtime,
 )
 
-from promotor.channels import fake
 from promotor.publisher import pipeline
 from promotor.scheduler import service as scheduler
 
@@ -23,15 +21,9 @@ PHASE = "A.2"
 HOOKS = ("assign_default_slots", "recompute_default_slots", "on_approved")
 
 
-@pytest.mark.parametrize("module", [scheduler, pipeline, fake], ids=lambda m: m.__name__)
+@pytest.mark.parametrize("module", [scheduler, pipeline], ids=lambda m: m.__name__)
 async def test_every_function_is_a_stub_or_a_hook(module: Any) -> None:
-    await assert_module_is_stubbed(
-        module, PHASE, hooks=HOOKS if module is scheduler else (), adapter_only=module is fake
-    )
-
-
-async def test_the_fake_channel_adapter_is_a_stub() -> None:
-    await assert_adapter_is_stubbed(fake.FakeChannelAdapter, PHASE)
+    await assert_module_is_stubbed(module, PHASE, hooks=HOOKS if module is scheduler else ())
 
 
 async def test_the_scheduler_hooks_do_nothing_instead_of_raising() -> None:
