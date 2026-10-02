@@ -58,7 +58,7 @@ S3-compatible asset store and expires them. It does not build email or social ch
 
 - Frozen files (listed above) — read only. If one needs changing, stop and report.
 - `pyproject.toml` — every dependency you need is already declared. If one is
-  missing, stop and report; a lockfile edit would conflict with the parallel phase.
+  missing, stop and report; an edit to it would conflict with the parallel phase.
 - `connections/`, `channels/email.py`, `api/routes/connections.py` — Phase A.4 is working on
   these right now, in parallel. Do not open them.
 - `scheduler/`, `publisher/`, `channels/fake.py` — A.2's. `campaigns/`, `approvals/`, `events/`,
