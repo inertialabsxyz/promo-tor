@@ -393,7 +393,11 @@ Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`,
    nor the campaign is `cancelled`, and that the item was not approved before the campaign's
    `kill_switch_at`: either makes the item `cancelled`, not sent. (Cancellation and the kill
    switch cancel every pending item, so only an item that was `publishing` at that moment and
-   has come back for another try can meet this check.) Run the adapter's `validate` again: a
+   has come back for another try can meet this check.) For the same reason, an item that
+   comes back for another try after a tracked fact it depends on changed is set to
+   `needs_reapproval` with its approval voided, exactly as intake does for a pending item
+   (§8.1): the first attempt records those facts in its `checkpoint`, under a key the adapter
+   never sees. Run the adapter's `validate` again: a
    violation → `failed` (`constraint_violation`). A `sold_out` event does not block publishing:
    sell-out pauses the pending items (§8.1), and the sold-out replacement (§14.4) must still
    publish.

@@ -64,6 +64,9 @@ log = structlog.get_logger(__name__)
 BATCH_SIZE = 50
 MAX_DETAIL_LENGTH = 500
 VOID_KILL_SWITCH = "kill_switch"
+# The pipeline's own entry in an attempt's checkpoint: the facts the item depends on, as they
+# stood when its content was first sent. The adapter never sees it.
+FACTS_KEY = "_facts"
 _NOT_BUILT = "the channel is not built yet"
 _HASH_MISMATCH = "the content does not hash to the approved hash"
 
@@ -103,7 +106,8 @@ class DbCheckpoint:
     def __init__(self, rt: Runtime, attempt_id: uuid.UUID, values: Mapping[str, Any]) -> None:
         self._rt = rt
         self._attempt_id = attempt_id
-        self._values = dict(values)
+        self._values = {key: value for key, value in values.items() if key != FACTS_KEY}
+        self._reserved = {key: value for key, value in values.items() if key == FACTS_KEY}
 
     @property
     def data(self) -> Mapping[str, Any]:
@@ -115,7 +119,7 @@ class DbCheckpoint:
             await session.execute(
                 update(PublishAttempt)
                 .where(PublishAttempt.id == self._attempt_id)
-                .values(checkpoint=dict(self._values))
+                .values(checkpoint={**self._values, **self._reserved})
             )
 
 
@@ -215,6 +219,27 @@ async def _claim(rt: Runtime, item_id: uuid.UUID, now: datetime) -> _Claimed | N
             await _cancel(session, item, campaign, "kill_switch", VOID_KILL_SWITCH, now)
             return None
 
+        earlier = (
+            await session.scalars(
+                select(PublishAttempt)
+                .where(PublishAttempt.item_id == item.id)
+                .order_by(PublishAttempt.attempt_no.desc())
+            )
+        ).all()
+        key = _idempotency_key(item, version) if version is not None else None
+        same_content = [attempt for attempt in earlier if attempt.idempotency_key == key]
+
+        # A fact change voids every pending item's approval, but not that of an item that was
+        # `publishing` when it arrived. If that send did not go through, the item is back here
+        # with content written from the old facts: it is not sent (D4, EV-4).
+        facts = _facts(item, event)
+        if same_content:
+            sent_with = same_content[0].checkpoint.get(FACTS_KEY, facts)
+            changed = sorted(fact for fact in facts if facts[fact] != sent_with.get(fact))
+            if changed:
+                await _needs_reapproval(session, item, campaign, event, changed, now)
+                return None
+
         late = now - item.scheduled_at
         if late > timedelta(seconds=rt.settings.publish_grace_seconds):
             detail = f"the slot passed {int(late.total_seconds())} seconds ago"
@@ -248,24 +273,16 @@ async def _claim(rt: Runtime, item_id: uuid.UUID, now: datetime) -> _Claimed | N
 
         lifecycle.mark_publishing(item)
         request = _request(item, campaign, event, version)
-        earlier = (
-            await session.scalars(
-                select(PublishAttempt)
-                .where(PublishAttempt.item_id == item.id)
-                .order_by(PublishAttempt.attempt_no.desc())
-            )
-        ).all()
-        same_content = [
-            attempt for attempt in earlier if attempt.idempotency_key == request.idempotency_key
-        ]
+        # A multi-step publish resumes where the last attempt at this content stopped.
+        checkpoint = dict(same_content[0].checkpoint) if same_content else {}
+        checkpoint.setdefault(FACTS_KEY, facts)
         attempt = PublishAttempt(
             id=uuid.uuid4(),
             item_id=item.id,
             version_id=version.id,
             attempt_no=earlier[0].attempt_no + 1 if earlier else 1,
             idempotency_key=request.idempotency_key,
-            # A multi-step publish resumes where the last attempt at this content stopped.
-            checkpoint=dict(same_content[0].checkpoint) if same_content else {},
+            checkpoint=checkpoint,
             started_at=rt.clock.now(),
         )
         session.add(attempt)
@@ -273,7 +290,7 @@ async def _claim(rt: Runtime, item_id: uuid.UUID, now: datetime) -> _Claimed | N
             request=request,
             adapter=adapter,
             attempt_id=attempt.id,
-            checkpoint=dict(attempt.checkpoint),
+            checkpoint=checkpoint,
             approved_hash=approval.content_hash,
             retry=bool(same_content),
         )
@@ -283,6 +300,16 @@ async def _current_version(session: AsyncSession, item: CampaignItem) -> Content
     if item.current_version_id is None:
         return None
     return await session.get(ContentVersion, item.current_version_id)
+
+
+def _idempotency_key(item: CampaignItem, version: ContentVersion) -> str:
+    """Identical for every attempt at this version of the item (EV-6)."""
+    return f"{item.id}:{version.id}"
+
+
+def _facts(item: CampaignItem, event: Event) -> dict[str, Any]:
+    """The event facts the item depends on, as the event holds them now."""
+    return {fact: event.payload.get(fact) for fact in item.depends_on}
 
 
 def _request(
@@ -297,7 +324,7 @@ def _request(
         variant=Variant(item.variant) if item.variant else None,
         content=dict(version.content),
         content_hash=version.content_hash,
-        idempotency_key=f"{item.id}:{version.id}",
+        idempotency_key=_idempotency_key(item, version),
         host_event_ref=event.host_event_ref,
         event=dict(event.payload),
         email_list_id=campaign.email_list_id if item.kind == ItemKind.EMAIL else None,
@@ -505,6 +532,38 @@ async def _cancel(
         detail={"reason": reason},
     )
     log.info("item_cancelled_at_gate", item_id=str(item.id), reason=reason)
+
+
+async def _needs_reapproval(
+    session: AsyncSession,
+    item: CampaignItem,
+    campaign: Campaign,
+    event: Event,
+    changed: list[str],
+    now: datetime,
+) -> None:
+    """What event-change intake does to a pending item (architecture §8.1), done here for an
+    item that was `publishing` when the change arrived."""
+    await approvals.void_for_item(session, item.id, reason=approvals.VOID_FACT_CHANGE, now=now)
+    lifecycle.mark_needs_reapproval(item)
+    await audit.record(
+        session,
+        organisation_id=campaign.organisation_id,
+        campaign_id=campaign.id,
+        item_id=item.id,
+        action="item.needs_reapproval",
+        actor=SYSTEM_ACTOR,
+        at=now,
+        detail={"changed_facts": changed, "facts_version": event.facts_version},
+    )
+    await outbound.enqueue(
+        session,
+        organisation_id=campaign.organisation_id,
+        event_type=WebhookEventType.ITEM_NEEDS_REAPPROVAL,
+        payload={**outbound.item_payload(item, event.host_event_ref), "changed_facts": changed},
+        now=now,
+    )
+    log.info("item_needs_reapproval_at_gate", item_id=str(item.id), changed_facts=changed)
 
 
 async def _enqueue_trigger(

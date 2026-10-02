@@ -21,6 +21,7 @@ from promotor.schemas.enums import ChannelName
 from tests.helpers import Org, approve, find_item, get_item
 
 __all__ = [
+    "adapter_checkpoint",
     "approve",
     "approve_and_publish_now",
     "attempts",
@@ -104,6 +105,11 @@ async def attempts(rt: Runtime, item_id: str) -> list[PublishAttempt]:
             .order_by(PublishAttempt.attempt_no)
         )
         return list(rows)
+
+
+def adapter_checkpoint(attempt: PublishAttempt) -> dict[str, Any]:
+    """What the adapter saved in the attempt's checkpoint, without the pipeline's own entry."""
+    return {key: value for key, value in attempt.checkpoint.items() if key != pipeline.FACTS_KEY}
 
 
 async def audit_actions(client: httpx.AsyncClient, org: Org, item_id: str) -> list[str]:

@@ -12,6 +12,7 @@ from tests.fakes.clock import FakeClock
 from tests.fakes.host import FakeHost
 from tests.helpers import Org, approve, approve_as_accepted_proposal, find_item, get_item
 from tests.scheduling import (
+    adapter_checkpoint,
     approve_and_publish_now,
     attempts,
     audit_actions,
@@ -85,7 +86,7 @@ async def test_an_approved_item_is_published_at_its_slot_and_recorded(
     assert (attempt.attempt_no, attempt.outcome, attempt.error) == (1, "published", None)
     assert attempt.idempotency_key == f"{email['id']}:{email['current_version_id']}"
     assert attempt.finished_at is not None
-    assert attempt.checkpoint == {"ref": "fake-1"}
+    assert adapter_checkpoint(attempt) == {"ref": "fake-1"}
 
     # The audit trail shows the approval and the publish (FR-14).
     assert await audit_actions(client, org, email["id"]) == [
@@ -400,8 +401,8 @@ async def test_the_checkpoint_survives_into_the_next_attempt(
     # The second attempt resumed from what the first one saved.
     assert adapter.seen == [{}, {"container_id": "c-1"}]
     first, second = await attempts(rt, email["id"])
-    assert first.checkpoint == {"container_id": "c-1"}
-    assert second.checkpoint == {"container_id": "c-1", "ref": "fake-1"}
+    assert adapter_checkpoint(first) == {"container_id": "c-1"}
+    assert adapter_checkpoint(second) == {"container_id": "c-1", "ref": "fake-1"}
 
 
 class _BrokenForEmailAdapter(FakeChannelAdapter):
