@@ -81,7 +81,7 @@ make check                        # → pass
 uv run pytest tests/invariants -q # → EV-1 to EV-14 all pass
 uv run pytest tests/integration/test_end_to_end.py -q
                                   # → all six scenarios pass
-grep -rn 'NotImplementedError' src/promotor
+grep -rn 'NotImplementedError("Phase A' src/promotor
                                   # → no output
 grep -c '^| \(FR\|NFR\|EV\)-' docs/requirements-trace.md
                                   # → 41 (19 FR + 8 NFR + 14 EV)

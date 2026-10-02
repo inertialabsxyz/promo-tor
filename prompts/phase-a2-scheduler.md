@@ -73,8 +73,8 @@ through a fake channel, exactly once. It does not build any real channel.
 ```bash
 make check                        # → pass
 uv run pytest tests/invariants -q # → EV-1, EV-2, EV-3, EV-4, EV-5, EV-6, EV-7, EV-9, EV-10 pass
-grep -rn 'NotImplementedError' src/promotor/scheduler src/promotor/publisher src/promotor/channels/fake.py
-                                  # → no output
+grep -rn 'NotImplementedError("Phase A' src/promotor/scheduler src/promotor/publisher src/promotor/channels/fake.py
+                                  # → no output (the pipeline's own handling of an unbuilt adapter does not match)
 grep -rn '\.publish(' src/promotor --include='*.py' | grep -v 'publisher/pipeline.py' | grep -v 'channels/'
                                   # → no output (only the pipeline calls an adapter's publish)
 ```

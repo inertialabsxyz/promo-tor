@@ -126,7 +126,7 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
 ```bash
 make check                        # → pass
 uv run pytest tests/invariants -q # → EV-1 to EV-14 all pass
-grep -rn 'NotImplementedError' src/promotor
+grep -rn 'NotImplementedError("Phase A' src/promotor
                                   # → no output (no stubs remain)
 grep -rnE '^(from|import) promotor\.(approvals|scheduler|publisher|channels)' src/promotor/agent
                                   # → no output
