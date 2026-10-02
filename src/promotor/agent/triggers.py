@@ -28,6 +28,6 @@ async def enqueue(
 
 # Phase A.7 stub — owner implements
 async def run_due(rt: Runtime, now: datetime) -> None:
-    """Periodic task: add `scheduled` triggers for active campaigns and run every pending run
-    whose `not_before` has passed."""
+    """Periodic task: add `scheduled` triggers for active campaigns and start at most one pending
+    run whose `not_before` has passed; the rest stay `pending` for the next tick (§10.4)."""
     raise NotImplementedError("Phase A.7")
