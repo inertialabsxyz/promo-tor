@@ -1,0 +1,116 @@
+"""Request and response models (architecture §7): strictness and shapes."""
+
+from typing import Any
+
+import pytest
+from pydantic import BaseModel, ValidationError
+
+from promotor import schemas
+from promotor.schemas import (
+    CampaignCreateRequest,
+    EventChangeRequest,
+    EventIn,
+    SalesSnapshotRequest,
+    ScheduleRequest,
+)
+from promotor.schemas.content import (
+    InstagramPostContent,
+    LandingContent,
+    XPostContent,
+    content_model,
+    edit_model,
+    uses_poster,
+)
+
+EVENT = {"host_event_ref": "evt-1", "title": "T", "description": "D"}
+
+
+@pytest.mark.parametrize("model", schemas.REQUEST_MODELS)
+def test_request_models_reject_unknown_fields(model: type[BaseModel]) -> None:
+    assert model.model_config.get("extra") == "forbid"
+
+
+def test_unknown_field_in_a_request_fails_validation() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        CampaignCreateRequest.model_validate({"event": EVENT, "audience": ["a@example.org"]})
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        EventIn.model_validate({**EVENT, "organiserEmail": "a@example.org"})
+
+
+def test_event_date_must_carry_an_offset() -> None:
+    with pytest.raises(ValidationError, match="timezone"):
+        EventIn.model_validate({**EVENT, "eventDate": "2026-12-01T19:30:00"})
+    event = EventIn.model_validate({**EVENT, "eventDate": "2026-12-01T19:30:00+01:00"})
+    # The stored payload keeps the host's offset: it is the event's local time.
+    assert event.payload()["eventDate"] == "2026-12-01T19:30:00+01:00"
+    assert "host_event_ref" not in event.payload()
+
+
+@pytest.mark.parametrize("ref", ["", "has space", "a/b", "x" * 201])
+def test_host_event_ref_must_be_path_safe(ref: str) -> None:
+    with pytest.raises(ValidationError):
+        EventIn.model_validate({**EVENT, "host_event_ref": ref})
+
+
+def test_event_bounds_are_promokits() -> None:
+    with pytest.raises(ValidationError):
+        EventIn.model_validate({**EVENT, "title": "x" * 301})
+    with pytest.raises(ValidationError):
+        EventIn.model_validate({**EVENT, "description": "x" * 5001})
+
+
+def test_event_change_carries_an_event_only_when_updated() -> None:
+    EventChangeRequest.model_validate({"delivery_id": "d1", "type": "cancelled"})
+    EventChangeRequest.model_validate({"delivery_id": "d1", "type": "updated", "event": EVENT})
+    with pytest.raises(ValidationError):
+        EventChangeRequest.model_validate({"delivery_id": "d1", "type": "updated"})
+    with pytest.raises(ValidationError):
+        EventChangeRequest.model_validate({"delivery_id": "d1", "type": "sold_out", "event": EVENT})
+    with pytest.raises(ValidationError):
+        EventChangeRequest.model_validate({"delivery_id": "d1", "type": "postponed"})
+
+
+def test_schedule_request_is_a_slot_or_publish_now() -> None:
+    assert ScheduleRequest.model_validate({"publish_now": True}).scheduled_at is None
+    ScheduleRequest.model_validate({"scheduled_at": "2030-01-01T10:00:00+00:00"})
+    for bad in ({}, {"publish_now": True, "scheduled_at": "2030-01-01T10:00:00+00:00"}):
+        with pytest.raises(ValidationError):
+            ScheduleRequest.model_validate(bad)
+    with pytest.raises(ValidationError):
+        ScheduleRequest.model_validate({"scheduled_at": "2030-01-01T10:00:00"})
+
+
+def test_sales_snapshot_is_aggregate_counts_only() -> None:
+    body: dict[str, Any] = {"tickets_sold": 40, "capacity": 100, "as_of": "2026-10-02T09:00:00Z"}
+    SalesSnapshotRequest.model_validate(body)
+    with pytest.raises(ValidationError):
+        SalesSnapshotRequest.model_validate({**body, "buyers": ["a@example.org"]})
+    with pytest.raises(ValidationError):
+        SalesSnapshotRequest.model_validate({**body, "tickets_sold": 101})
+    with pytest.raises(ValidationError):
+        SalesSnapshotRequest.model_validate({**body, "as_of": "2026-10-02T09:00:00"})
+
+
+def test_content_model_is_chosen_by_kind_and_platform() -> None:
+    assert content_model("social", "x") is XPostContent
+    assert content_model("social", "instagram") is InstagramPostContent
+    assert content_model("landing", None) is LandingContent
+    assert edit_model("poster", None) is None
+    assert uses_poster("landing", None) and uses_poster("social", "instagram")
+    assert not uses_poster("social", "x") and not uses_poster("email", None)
+    with pytest.raises(ValueError):
+        content_model("video", None)
+
+
+def test_content_models_are_strict() -> None:
+    with pytest.raises(ValidationError):
+        XPostContent.model_validate({"text": "hi", "poster_sha256": "0" * 64})
+    with pytest.raises(ValidationError):
+        XPostContent.model_validate({"text": ""})
+    with pytest.raises(ValidationError):
+        InstagramPostContent.model_validate({"text": "hi", "poster_sha256": "not-a-hash"})
+
+
+def test_every_documented_model_is_exported() -> None:
+    for model in (*schemas.REQUEST_MODELS, *schemas.RESPONSE_MODELS):
+        assert model.__name__ in schemas.__all__ or model.__name__ in {"ErrorResponse"}
