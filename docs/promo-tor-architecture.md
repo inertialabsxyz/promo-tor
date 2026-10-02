@@ -492,18 +492,50 @@ class ChannelAdapter(Protocol):
 ## 12. Hosting (A.3)
 
 - **`AssetStore` protocol** — `put(key, data, content_type)`, `delete(key)`, `exists(key)`,
-  `public_url(key)`. `R2AssetStore` uses the S3 API; tests use an in-memory store.
-- **Keys.** Posters `posters/<sha256>.png` and `.jpg`. Landing pages
-  `events/<slug>-<short id>/index.html`. Public URL = `Settings.asset_public_base_url` + key.
+  `get(key)`, `public_url(key)`. `R2AssetStore` uses the S3 API; tests use an in-memory store.
+  `get` returns the object's bytes (or nothing); the landing channel's `reconcile` needs it. A
+  failed call raises `AssetStoreError`, which the landing channel treats as a `TransientError`;
+  a missing hosting setting raises `AssetStoreNotConfigured` on the first call that needs it —
+  a `PermanentError` (`channel_error`) — so a deployment without hosting still starts.
+- **Keys.** Posters `posters/<sha256>.png` and `.jpg`, where `<sha256>` is the hash of the
+  stored poster. Landing pages `events/<slug>-<short id>/index.html`: the slug is the event
+  title in lower-case ASCII, the short ID the first eight hex digits of the campaign ID. Public
+  URL = `Settings.asset_public_base_url` + key. A poster's key never serves different bytes, so
+  it is stored with a long, immutable cache lifetime; a page is replaced in place, so it is
+  cached for five minutes.
 - **Landing page.** A versioned Jinja2 template renders `meta_title`, `meta_description`, the
   sanitised `body_html`, the poster and the `Event` JSON-LD. `template_version` is part of the
-  content, so the approved hash fixes the output.
+  content, so the approved hash fixes the output: a template file is never edited once a page
+  has been published with it. `body_html` is sanitised with `nh3` against an allow-list of
+  tags, attributes and URL schemes fixed in `hosting/landing.py`; the JSON-LD is written with
+  sorted keys and with `<`, `>` and `&` escaped, so it cannot end its `<script>` element. The
+  page carries a Content-Security-Policy that allows no script.
+- **Constraints (EV-8).** `validate` reports `unsafe_html` when `body_html` holds an element
+  or attribute the sanitiser would remove — so staff are told, rather than approving one thing
+  and publishing another — `json_ld_missing` or `json_ld_not_event` when there is no JSON-LD
+  whose `@type` is `Event`, and `unknown_template_version`. Rendering sanitises regardless.
 - **Poster.** The PNG is uploaded as-is. `ensure_public_jpeg(sha256)` produces the JPEG
-  derivative at a fixed quality and returns its URL (used by Instagram).
+  derivative at a fixed quality (90, transparency flattened onto white) and returns its URL
+  (used by Instagram). Each is uploaded once and recorded in `hosted_assets` for every campaign
+  whose poster it is.
+- **Publish and reconcile.** `publish` uploads the poster, records the page in `hosted_assets`
+  (with the hash of its bytes and its expiry), then uploads the page. The record is committed
+  before the upload, so from the moment a page may be public there is a row that says so.
+  `reconcile` reads the object back and compares it with what the approved content renders to;
+  it writes nothing, because recovery calls it while holding the item's row lock (§10.3). The
+  key is saved in the attempt's checkpoint, so every attempt at a version uses the same one.
 - **Expiry.** `expire_due` replaces a landing page with an "event has ended" page
   `Settings.landing_expiry_days` after `eventDate` (or removes it, per
-  `Settings.landing_expiry_action`). A cancelled event's page is replaced with a "cancelled"
-  page immediately.
+  `Settings.landing_expiry_action`). It works from the live `landing` rows of `hosted_assets`
+  and the event's current `eventDate`, so a postponed event keeps its page; an event with no
+  date keeps its page until it is cancelled. The landing row gets `removed_at`, and the
+  replacement is a new `ended_page` row with the same key. A page that was recorded but never
+  uploaded is not replaced. Each change is audited (`landing.replaced`, `landing.removed`).
+- **Cancellation.** A cancelled event's page is replaced with a "cancelled" page immediately,
+  inside the cancellation (`replace_with_cancelled`). If the store cannot be reached, the
+  cancellation still goes through (EV-5) and `expire_due` replaces the page on its next tick.
+  The "cancelled" page stays; when `landing_expiry_action` is `remove`, it is removed at the
+  time the landing page would have expired.
 
 ---
 
@@ -737,3 +769,16 @@ These go beyond what the requirements state. Each is built as described unless c
     valid (§6).
 18. **A send is abandoned after `publishing_timeout_seconds`** and left to recovery, and every
     retry asks the channel before sending again (§10.2, §10.3).
+19. **Unsafe landing HTML is refused at approval, not silently stripped** (§12). The page is
+    also sanitised when it is rendered, so nothing unsafe is published either way.
+20. **`AssetStore` has a `get`**, beyond the four calls first listed, so that `reconcile` can
+    compare the hosted page with the approved one (§11, §12).
+21. **Only the landing page expires.** Posters stay in the asset store: they are stored by
+    hash, may be shared by campaigns, and Instagram posts refer to them. Requirements FR-8 and
+    D6 speak of the landing page only.
+22. **Expiry follows the event's current date**, and a page whose event has no date does not
+    expire (§12).
+23. **A "cancelled" page is never swapped for an "event has ended" page.** It stays, or is
+    removed at the expiry time when expired pages are removed (§12).
+24. **Expiry and cancellation leave the landing item `published`** with its URL, as FR-6
+    requires of published items; the URL then serves the replacement page (or nothing).
