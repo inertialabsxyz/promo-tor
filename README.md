@@ -24,16 +24,18 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 
 ## Status
 
-**Phases A.1 (foundation), A.2 (scheduler and publish pipeline) and A.3 (landing page and poster
-hosting) are built.** Campaigns, edits and versions, approvals, event-change intake, the audit
-trail and host webhooks work end to end. Approved items are scheduled and published exactly once.
-An approved landing page is rendered to static HTML and published, with its poster, to the
-S3-compatible asset store set by the `PROMOTOR_ASSET_*` variables; it is replaced with an "event
-has ended" page after the event, and with a "cancelled" page if the event is cancelled. Email, X,
-Instagram and the campaign agent are stubs until their phase lands: their routes answer `501`,
-and an item due on a channel that is not built fails with `channel_error`. With
-`PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a recording fake
-channel instead. The spec is
+**Phases A.1 (foundation), A.2 (scheduler and publish pipeline), A.3 (landing page and poster
+hosting) and A.4 (email) are built.** Campaigns, edits and versions, approvals, event-change
+intake, the audit trail and host webhooks work end to end. Approved items are scheduled and
+published exactly once. An approved landing page is rendered to static HTML and published, with
+its poster, to the S3-compatible asset store set by the `PROMOTOR_ASSET_*` variables; it is
+replaced with an "event has ended" page after the event, and with a "cancelled" page if the event
+is cancelled. An approved email is sent as a Resend broadcast to the provider list ID once the
+organisation has connected its Resend API key (`PUT /v1/connections/email`; the key is stored
+encrypted and never returned). X, Instagram and the campaign agent are stubs until their phase
+lands: their routes answer `501`, and an item due on a channel that is not built fails with
+`channel_error`. With `PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a
+recording fake channel instead. The spec is
 [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
 plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased
 build briefs are in [`prompts/`](prompts/README.md).

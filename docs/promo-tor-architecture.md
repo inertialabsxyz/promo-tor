@@ -483,7 +483,7 @@ class ChannelAdapter(Protocol):
 |---|---|---|---|---|
 | `fake` (A.2) | records every call in memory; can be told to fail, time out, or succeed without returning | configurable | by idempotency key | scripted |
 | `landing` (A.3) | upload poster, render HTML, upload page (§12) | sanitised HTML, JSON-LD present | object exists with the expected hash | none |
-| `email` (A.4) | Resend: create a broadcast for the audience ID, then send it | subject and body present, unsubscribe placeholder present | broadcast ID in the checkpoint; read its status | aggregate only (see §19) |
+| `email` (A.4) | Resend: create a broadcast for the audience ID (Resend's `segment_id`), then send it | subject and body present, unsubscribe placeholder present | broadcast ID in the checkpoint; read its status | whole-broadcast counts from `GET /emails/metrics` (see §19) |
 | `x` (A.5) | `POST /2/tweets`, OAuth 2.0 user context | ≤ 280 weighted characters | search the account's recent posts for the text | public metrics |
 | `instagram` (A.6) | create a media container from the public JPEG URL, then publish it | caption ≤ 2,200 characters, ≤ 30 hashtags, JPEG, aspect ratio 4:5 to 1.91:1 | container ID in the checkpoint; read its status | media insights |
 
@@ -545,12 +545,21 @@ class ChannelAdapter(Protocol):
 
 - One connection per organisation per channel. Credentials are encrypted with `MultiFernet`
   using `Settings.credentials_encryption_keys`, so keys can be rotated.
-- **Email (A.4):** a Resend API key and a verified from-address, set through the API.
+- **Email (A.4):** a Resend API key and a verified from-address, set through the API. The key
+  is the encrypted credential; the from-address is a non-secret setting and the connection's
+  account reference. Connecting makes no call to Resend: a key Resend rejects is found at the
+  first send, which fails the item with `connection_expired` and marks the connection `expired`.
 - **X (A.5):** OAuth 2.0 with PKCE; scopes `tweet.read tweet.write users.read offline.access`.
 - **Instagram (A.6):** Instagram Login for a Business or Creator account; scopes for basic
   access, content publishing and insights. Long-lived tokens are refreshed before expiry.
 - `refresh_due` refreshes tokens near expiry. A refresh that fails marks the connection
   `expired`; items due on that channel then fail with `connection_expired` (FR-7).
+- A connection that is `expired` or `revoked` (the platform says access was withdrawn) is not
+  used until it is connected again, which replaces its credentials. Disconnecting deletes the
+  connection and its credentials; items due on that channel then fail with `connection_missing`.
+- Only adapters and the OAuth flows read credentials (`connections.service.load_credentials`).
+  Decrypting one registers its values for log redaction, so a process that never saw the
+  connect request masks them too.
 - No response model has a credential field. `observability.py` redacts known secret values and
   credential-shaped keys from every log record (EV-9).
 
@@ -739,8 +748,10 @@ These go beyond what the requirements state. Each is built as described unless c
    separate one: the proposal's own `facts_version` snapshot is checked for freshness.
 6. **Paused items are resumed through the API** (`/items/{id}/resume`); requirements FR-5 says
    only that staff resume or cancel them.
-7. **Resend aggregate stats.** If Resend only exposes per-recipient events, email metrics are
-   not collected at all, because storing them would break D5 (§11).
+7. **Resend aggregate stats.** Resend's `GET /emails/metrics` returns totals for one broadcast,
+   so email metrics are collected — as counts only (sent, delivered, bounced, complained,
+   unsubscribed, opens and clicks). Rates and any per-email or per-recipient breakdown are never
+   requested or kept (D5, §11).
 8. **Validation errors are `400`,** matching promo-kit and `.claude/rules/testing.md`, not
    FastAPI's default `422`.
 9. **Working defaults** from requirements §10: items 4, 5 and 9 are the `Settings` defaults
@@ -784,3 +795,16 @@ These go beyond what the requirements state. Each is built as described unless c
     removed at the expiry time when expired pages are removed (§12).
 24. **Expiry and cancellation leave the landing item `published`** with its URL, as FR-6
     requires of published items; the URL then serves the replacement page (or nothing).
+25. **Resend's audiences are now segments.** The host's `email_list_id` is sent to Resend as
+    `segment_id`; requirements D5 and D10 call it an audience ID (§11).
+26. **Exactly-once email rests on the checkpoint**, because Resend has no idempotency key for
+    broadcasts. The broadcast ID is saved before the send call, and every later attempt reads
+    the broadcast's status first. A create whose answer was lost leaves an unused draft at
+    Resend — a draft is never delivered — rather than risk a second send (§10.3, §11).
+27. **Which Resend answers mean the key was rejected:** a `401`, or a `403` other than a
+    `validation_error` (an unverified domain, a contacts quota). Those fail the item with
+    `connection_expired`; any other refusal is `channel_error` and leaves the connection
+    `connected`. A rate limit, a lock or a `5xx` is retried within the grace window (§13).
+28. **Disconnecting deletes the connection** rather than marking it; `revoked` is for access the
+    platform withdrew (§13). Connecting email does not call Resend to check the key or the
+    from-address (§13).
