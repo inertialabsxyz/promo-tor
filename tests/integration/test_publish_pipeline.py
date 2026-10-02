@@ -451,3 +451,52 @@ async def test_a_slot_given_with_an_offset_publishes_at_that_instant(
     clock.advance(timedelta(minutes=1))
     await tick(rt)
     assert (await get_item(client, org, email["id"]))["status"] == "published"
+
+
+async def test_an_item_whose_slot_was_moved_later_before_the_claim_is_not_sent(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any], clock: FakeClock
+) -> None:
+    fake = fake_channel(rt)
+    email = await approve_and_publish_now(client, org, find_item(campaign, "email"))
+    # The tick listed the item as due; before it was claimed, staff moved its slot later.
+    await set_slot(client, org, email["id"], clock.now() + timedelta(hours=1))
+    await pipeline.publish_item(rt, uuid.UUID(email["id"]), clock.now())
+    assert fake.calls == []
+    assert (await get_item(client, org, email["id"]))["status"] == "scheduled"
+    assert await attempts(rt, email["id"]) == []
+
+
+async def test_a_send_that_returns_after_recovery_took_the_item_over_records_nothing(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    clock: FakeClock,
+    host: FakeHost,
+) -> None:
+    email = await approve_and_publish_now(client, org, find_item(campaign, "email"))
+    item_id = uuid.UUID(email["id"])
+    # One worker claims the item, and its send is still running when the publishing timeout
+    # passes: another worker's recovery asks the channel, which does not have the post.
+    slow = await pipeline._claim(rt, item_id, clock.now())
+    assert slow is not None
+    clock.advance(timedelta(seconds=rt.settings.publishing_timeout_seconds + 1))
+    await pipeline.recover_stuck(rt, clock.now())
+    assert (await get_item(client, org, email["id"]))["status"] == "scheduled"
+
+    # The slow send returns now. Its attempt is closed, so it records nothing.
+    late = PublishResult(ref="late-1")
+    await pipeline._record(rt, slow, late)
+    item = await get_item(client, org, email["id"])
+    assert (item["status"], item["published_ref"]) == ("scheduled", None)
+
+    # Nor does it once the next attempt is under way: that attempt asks the channel itself.
+    retry = await pipeline._claim(rt, item_id, clock.now())
+    assert retry is not None and retry.retry
+    await pipeline._record(rt, slow, late)
+    item = await get_item(client, org, email["id"])
+    assert (item["status"], item["published_ref"]) == ("publishing", None)
+    first, second = await attempts(rt, email["id"])
+    assert (first.outcome, second.outcome) == ("retry", None)
+    await _deliver(rt)
+    assert host.of_type("item.published") == []
