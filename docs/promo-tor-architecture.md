@@ -65,6 +65,7 @@ both survive restarts (NFR-2).
 src/promotor/
   config.py                 Settings (§15)                                  A.1  frozen
   clock.py                  Clock protocol, SystemClock                     A.1  frozen
+  runtime.py                Runtime: settings, clock, sessions, HTTP client A.1  frozen
   hashing.py                canonical JSON + content_hash (§5)              A.1  frozen
   observability.py          logging setup, secret redaction, metrics (§16)  A.1
   auth.py                   API-key auth, webhook signing/verification      A.1
@@ -108,6 +109,14 @@ tests/eval/                 agent golden set and eval tests (§14.5)         A.7
 
 A.1 wires everything once so that no later phase edits a shared file:
 
+- **Runtime.** `runtime.py` holds what every function needs — `settings`, `clock`,
+  `sessionmaker`, the shared `httpx.AsyncClient` (`http`), the adapter instances, and the asset
+  store and agent model (built on first use, or injected by a test). There is no global state.
+  A service function is `async def fn(rt, session, ...)`: it flushes but never commits, because
+  the request or the worker task that opened the session owns the transaction. A periodic task
+  is `async def task(rt, now)` and opens its own sessions. The signatures in this document
+  (`run_due(now)`, `on_approved(item_id)`, `adapter_for(item)` …) leave `rt` and `session` out
+  for brevity.
 - **Service stubs.** Each later-phase function exists with its final typed signature, a
   `# Phase A.N stub — owner implements` comment, and a body of `raise NotImplementedError("Phase A.N")`.
 - **Routes.** `api/app.py` registers every router. A later phase's route file exists and calls
@@ -130,6 +139,9 @@ A.1 wires everything once so that no later phase edits a shared file:
 
   Every status change goes through `campaigns/lifecycle.py`, which later phases call and do
   not edit.
+- **Lookups and views.** A later phase's service takes the organisation ID and the resource ID
+  and does its own lookup with `campaigns.service.get_item` / `get_campaign` (a `404` outside
+  the organisation). Its route builds the response with `campaigns.service.item_response`.
 
 **Frozen** files are changed only by A.1. During the one parallel step (A.3 with A.4) nothing
 frozen may change. A later *sequential* phase that truly needs a schema change adds a new
@@ -173,6 +185,10 @@ columns hold `MultiFernet` ciphertext.
 | `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, cost_usd, error | FR-16, NFR-8 |
 | `proposals` | campaign_id, agent_run_id, kind (`new_post`, `reschedule`, `rewrite`, `pause`), status (`open`, `accepted`, `rejected`, `expired`), target_item_id, replaces_item_id, platform, proposed_content (jsonb), proposed_content_hash, proposed_scheduled_at, rationale, evidence (jsonb), base_version_id, base_scheduled_at, facts_version, event_status, decided_by, decided_at, reject_reason, expire_reason | FR-17, FR-18 |
 
+Every table also has `created_at`. `webhook_outbox` adds `last_error` and `delivered_at`. A
+partial unique index allows one standing (not voided) approval per item, and one pending
+`agent_runs` row per campaign and trigger (§14.2).
+
 No table has a column for a recipient's name, address or any other personal data (D5, EV-10).
 
 ---
@@ -191,15 +207,18 @@ No table has a column for a recipient's name, address or any other personal data
 
 - **Hash.** `content_hash = sha256(canonical_json(content))`, where canonical JSON is UTF-8,
   keys sorted, no insignificant whitespace, strings NFC-normalised.
-- **Poster.** promo-kit returns a poster URL. promo-tor downloads the image at campaign
-  creation and stores the bytes in `blobs`. Items that show the poster carry its `sha256`, so
+- **Poster.** promo-kit returns the poster as an inline `data:` URL (or an `https:` URL if it
+  is given an object store). promo-tor decodes or downloads the image at campaign creation and
+  stores the bytes in `blobs`. Items that show the poster carry its `sha256`, so
   their hash covers the image. A new poster version creates a `derived` version of each
   unpublished dependent item, which voids that item's approval (EV-3).
 - **Approval.** The approve call must carry the `content_hash` the approver saw. It is rejected
   with `409` if that is not the item's current hash. An approval is **valid** when it is not
   voided and its hash equals the current version's hash.
 - **Edits.** Any new version of an unpublished item voids its approval and returns it to
-  `draft`. A published item's content cannot be changed (`409`).
+  `draft`. A published item's content cannot be changed (`409`); nor can one that is
+  `publishing` or `cancelled`. Saving content identical to the current version creates no
+  version and voids nothing. The poster is changed only by regenerating it.
 - **Fact dependency.** The tracked facts are `title`, `eventDate`, `venue`, `price`. Every item
   defaults to depending on all four (`depends_on`). §19 lists this as a choice to confirm.
 
@@ -237,10 +256,15 @@ Base path `/v1`. JSON only. Request models forbid unknown fields.
 
 **Auth.** `Authorization: Bearer <api key>` identifies the organisation. Mutating calls made on
 behalf of staff carry `X-Actor: <host's user reference>`, stored only as the audit actor (NFR-4).
+Approving an item and accepting or rejecting a proposal must carry it (`400` without), because
+they record who decided. A signed host webhook carries the API key **and** the signature (§8).
+The OAuth callback carries neither: the platform's redirect is tied to the organisation by `state`.
+`GET /healthz` and `GET /metrics` are served at the root, outside `/v1`, without auth.
 
 **Errors.** `{ "error": "<code>", "details": ... }` with: `400` validation (never `422`),
 `401` bad or missing key or signature, `404` not found in this organisation, `409` state or
-hash conflict, `501` not yet implemented, `502` promo-kit unreachable.
+hash conflict, `501` not yet implemented, `502` promo-kit unreachable. Validation details give
+the location, message and type of each error and never echo the request's values (EV-9).
 
 | Method and path | Purpose | Phase |
 |---|---|---|
@@ -296,6 +320,10 @@ and delivered by the worker with exponential back-off. Types: `item.published`, 
 `item.needs_reapproval`, `items.paused`, `published_items.affected`, `proposal.created`,
 `proposal.expired`. Payloads carry IDs, statuses and URLs only.
 
+The body is `{ "id", "type", "created_at", "data" }`. Delivery is at-least-once, so the host
+de-duplicates on `id`. The delay after the n-th failed attempt is `30s × 2^(n-1)`, capped at one
+hour; after `Settings.webhook_max_attempts` the row is `failed`.
+
 ---
 
 ## 9. promo-kit client
@@ -309,7 +337,11 @@ promo-kit's contract is in its own `docs/promo-kit-architecture.md` §5.
   regenerated or edited.
 - Each `(variant, platform)` pair in the social asset becomes one `social` item. promo-kit's
   variant names are used as-is: `announce`, `mid`, `lastcall`.
-- An unreachable promo-kit is a `502` to the caller; nothing is stored.
+- An unreachable promo-kit is a `502` to the caller; nothing is stored. So is a regeneration
+  whose asset comes back with `status: "error"`: the existing versions are left as they are.
+  A `400` from promo-kit (it rejected the event) is passed on as a `400`.
+- Creating a campaign for an event promo-tor already holds, with a different tracked fact, is a
+  fact change like any other (§8.1): the older campaigns' dependent approvals are voided.
 
 ---
 
@@ -359,7 +391,8 @@ recorded as `published`; only if it does not is `publish` called again.
 
 `worker.py` calls each entry of `PERIODIC_TASKS` with the clock's `now` every
 `Settings.worker_tick_seconds`. A task that raises is logged and does not stop the others
-(EV-14). The agent task additionally runs with its own time limit.
+(EV-14). The agent task additionally runs with its own time limit, in the background, at most
+one at a time — so a slow run never holds up the tasks after it or the next tick.
 
 | Task | Owner |
 |---|---|
@@ -620,7 +653,19 @@ These go beyond what the requirements state. Each is built as described unless c
 9. **Working defaults** from requirements §10: items 4, 5 and 9 are the `Settings` defaults
    in §15; item 10 is the sales payload in §14.1; item 11 is the host webhook in §8.2.
 10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
-    self-service onboarding is Phase B.
+    self-service onboarding is Phase B. The same CLI generates an organisation's two webhook
+    signing secrets and sets its webhook URL.
 11. **The kill switch also expires open proposals** for the affected campaigns, including
     proposals for a new post that has no item yet (§14.4). FR-17 says proposals expire when
     "its items are cancelled"; this is the reading used.
+12. **A fact change sends drafts back too.** Every unpublished item with content that depends on
+    a changed fact becomes `needs_reapproval` — approved or not — because its content was
+    written from the old facts (§8.1). Two date-times for the same instant at different offsets
+    count as a change: the local time staff approved is different.
+13. **The API does not serve the poster image before it is published.** promo-tor stores the
+    bytes and returns the poster's hash; §7 has no endpoint that returns an unpublished poster,
+    so the review UI cannot show it until A.3 hosts it. If it must, that is an addition to §7.
+14. **Worker metrics are not exposed.** `GET /metrics` serves the api process's registry. The
+    counters the worker increments (published, failed, webhook deliveries, agent runs) need
+    their own exposition — a port on the worker, or a push gateway — which §15 does not yet
+    have a setting for.
