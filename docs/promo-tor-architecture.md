@@ -79,6 +79,7 @@ src/promotor/
   api/routes/sales.py, proposals.py                                         A.7
   promokit/client.py        promo-kit HTTP client (§9)                      A.1
   campaigns/service.py      create, edit, regenerate, versions              A.1
+  campaigns/lifecycle.py    item status transitions (§6)                    A.1
   approvals/service.py      approve, void, validity (§5)                    A.1
   events/service.py         event-change intake (§8.1)                      A.1
   audit/service.py          audit trail                                     A.1
@@ -114,6 +115,20 @@ A.1 wires everything once so that no later phase edits a shared file:
   `NotImplementedError`.
 - **Channel registry.** All four channels plus `fake` are registered. `fake` is only
   selectable when `Settings.environment` is not `production`.
+- **Hooks.** A few later-phase functions are called by earlier phases' code from day one. Their
+  stubs do nothing (marked `# Phase A.N hook — owner implements`) instead of raising, so the
+  caller works before the owner lands:
+
+  | Hook | Called by | Owner |
+  |---|---|---|
+  | `scheduler.service.assign_default_slots(campaign_id)` | campaign creation | A.2 |
+  | `scheduler.service.recompute_default_slots(event_id)` | an `eventDate` change | A.2 |
+  | `scheduler.service.on_approved(item_id)` | approval | A.2 |
+  | `hosting.expiry.replace_with_cancelled(campaign_id)` | event cancellation | A.3 |
+  | `agent.triggers.enqueue(campaign_id, trigger, not_before)` | sold-out (A.1); published, failed (A.2) | A.7 |
+
+  Every status change goes through `campaigns/lifecycle.py`, which later phases call and do
+  not edit.
 
 **Frozen** files are changed only by A.1. During the one parallel step (A.3 with A.4) nothing
 frozen may change. A later *sequential* phase that truly needs a schema change adds a new
