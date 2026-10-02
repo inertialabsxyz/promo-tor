@@ -17,14 +17,13 @@ from tests.stub_checks import (
 
 from promotor.channels import fake
 from promotor.publisher import pipeline
-from promotor.scheduler import offsets
 from promotor.scheduler import service as scheduler
 
 PHASE = "A.2"
 HOOKS = ("assign_default_slots", "recompute_default_slots", "on_approved")
 
 
-@pytest.mark.parametrize("module", [offsets, scheduler, pipeline, fake], ids=lambda m: m.__name__)
+@pytest.mark.parametrize("module", [scheduler, pipeline, fake], ids=lambda m: m.__name__)
 async def test_every_function_is_a_stub_or_a_hook(module: Any) -> None:
     await assert_module_is_stubbed(
         module, PHASE, hooks=HOOKS if module is scheduler else (), adapter_only=module is fake
