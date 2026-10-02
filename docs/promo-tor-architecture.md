@@ -394,9 +394,10 @@ class ChannelAdapter(Protocol):
 - `fetch_metrics` returns aggregate integers only, or `None` if the channel has none.
 - A new channel is a new module and a registry entry; nothing else changes (requirements §3).
 - **Routing.** `registry.adapter_for(item)` maps a landing item to `landing`, an email item to
-  `email`, and a social item to its platform. When `Settings.enabled_channels` is exactly
-  `fake` (never in production), every item is routed to the fake. Campaign creation asks
-  promo-kit only for the enabled social platforms, and creates no items for a disabled channel.
+  `email`, and a social item to its platform. Campaign creation asks promo-kit only for the
+  enabled social platforms, and creates no items for a disabled channel. When
+  `Settings.enabled_channels` is exactly `fake` (never in production), items are created as if
+  all four channels were enabled, and every item is routed to the fake.
 - **Channels not built yet.** If an adapter's `validate` raises `NotImplementedError`, approval
   treats it as "no violations". If `publish` raises it, the item fails with `channel_error`.
 
