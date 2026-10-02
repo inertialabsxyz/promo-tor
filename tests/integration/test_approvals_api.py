@@ -4,6 +4,7 @@ from typing import Any
 
 import httpx
 from sqlalchemy import select
+from tests.conftest import SignedPost
 from tests.fakes.clock import FakeClock
 from tests.helpers import Org, approve, find_item, force_published, get_item
 
@@ -14,11 +15,18 @@ from promotor.schemas.enums import ChannelName
 
 
 async def _approve(
-    client: httpx.AsyncClient, org: Org, item: dict[str, Any], content_hash: str | None = None
+    client: httpx.AsyncClient,
+    org: Org,
+    item: dict[str, Any],
+    content_hash: str | None = None,
+    facts_version: int | None = None,
 ) -> httpx.Response:
     return await client.post(
         f"/v1/items/{item['id']}/approve",
-        json={"content_hash": content_hash or item["content_hash"]},
+        json={
+            "content_hash": content_hash or item["content_hash"],
+            "facts_version": item["facts_version"] if facts_version is None else facts_version,
+        },
         headers=org.headers,
     )
 
@@ -84,11 +92,57 @@ async def test_approval_needs_an_approver(
     item = find_item(campaign, "email")
     response = await client.post(
         f"/v1/items/{item['id']}/approve",
-        json={"content_hash": item["content_hash"]},
+        json={"content_hash": item["content_hash"], "facts_version": item["facts_version"]},
         headers={"Authorization": f"Bearer {org.api_key}"},
     )
     assert response.status_code == 400
     assert response.json()["error"] == "missing_actor"
+
+
+async def test_approving_against_facts_that_have_since_changed_is_a_409(
+    client: httpx.AsyncClient,
+    org: Org,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    # The approver's screen shows the item as it was before the price changed. The content is
+    # unchanged, so its hash still matches — only the facts version gives the staleness away.
+    seen = find_item(campaign, "email")
+    await signed_post(
+        "/v1/events/evt-1001/changes",
+        {"delivery_id": "d-1", "type": "updated", "event": {**event, "price": "€15"}},
+    )
+    stale = await _approve(client, org, seen)
+    assert stale.status_code == 409
+    assert stale.json() == {
+        "error": "facts_changed",
+        "details": {"current_facts_version": 2, "given_facts_version": 1},
+    }
+    current = await get_item(client, org, seen["id"])
+    assert (current["status"], current["approval"]) == ("needs_reapproval", None)
+    assert current["content_hash"] == seen["content_hash"]
+
+    # Having seen the item again, with the new facts, the approval goes through.
+    assert current["facts_version"] == 2
+    assert (await _approve(client, org, current)).json()["status"] == "approved"
+
+
+async def test_an_approval_must_name_the_facts_version(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
+) -> None:
+    item = find_item(campaign, "email")
+    missing = await client.post(
+        f"/v1/items/{item['id']}/approve",
+        json={"content_hash": item["content_hash"]},
+        headers=org.headers,
+    )
+    assert missing.status_code == 400
+    assert missing.json()["details"][0]["loc"] == ["body", "facts_version"]
+    # A version the event has not reached yet is no better than an old one.
+    ahead = await _approve(client, org, item, facts_version=2)
+    assert (ahead.status_code, ahead.json()["error"]) == (409, "facts_changed")
+    assert (await get_item(client, org, item["id"]))["status"] == "draft"
 
 
 async def test_malformed_hash_is_a_400(

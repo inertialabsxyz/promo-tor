@@ -17,7 +17,7 @@ from promotor.audit import service as audit
 from promotor.auth import Actor
 from promotor.campaigns import lifecycle
 from promotor.channels import registry
-from promotor.db.models import Approval, Campaign, CampaignItem, ContentVersion
+from promotor.db.models import Approval, Campaign, CampaignItem, ContentVersion, Event
 from promotor.runtime import Runtime
 from promotor.scheduler import service as scheduler
 
@@ -85,12 +85,14 @@ async def approve(
     item: CampaignItem,
     *,
     content_hash: str,
+    facts_version: int,
     actor: Actor,
 ) -> Approval:
     """Approve the item's current content for `actor`.
 
-    `content_hash` is the hash the approver saw; if the item's current content has a different
-    hash the call is a `409`, so nobody approves content they have not seen.
+    `content_hash` and `facts_version` are what the approver saw. If the item's content now has
+    a different hash, or the event's facts have changed since, the call is a `409` — so nobody
+    approves content they have not seen, or content checked against facts that no longer hold.
     """
     if actor.ref is None:
         raise Conflict("approver_required", "an approval must name the approver (X-Actor)")
@@ -109,6 +111,13 @@ async def approve(
         raise Conflict(
             "hash_mismatch",
             {"current_content_hash": version.content_hash, "given_content_hash": content_hash},
+        )
+    campaign = await session.get_one(Campaign, item.campaign_id)
+    event = await session.get_one(Event, campaign.event_id)
+    if event.facts_version != facts_version:
+        raise Conflict(
+            "facts_changed",
+            {"current_facts_version": event.facts_version, "given_facts_version": facts_version},
         )
 
     try:
@@ -138,7 +147,6 @@ async def approve(
     lifecycle.mark_approved(item)
     await session.flush()
 
-    campaign = await session.get_one(Campaign, item.campaign_id)
     await audit.record(
         session,
         organisation_id=campaign.organisation_id,
@@ -147,7 +155,11 @@ async def approve(
         action="item.approved",
         actor=actor,
         at=now,
-        detail={"version_id": str(version.id), "content_hash": version.content_hash},
+        detail={
+            "version_id": str(version.id),
+            "content_hash": version.content_hash,
+            "facts_version": event.facts_version,
+        },
     )
     # Gives the item its slot, or moves it straight to `scheduled` if it already has one.
     await scheduler.on_approved(rt, session, item.id)

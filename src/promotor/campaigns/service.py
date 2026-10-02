@@ -796,6 +796,14 @@ async def item_responses(
         )
         for approval in rows_approvals:
             latest.setdefault(approval.item_id, approval)
+    facts: dict[uuid.UUID, int] = {}
+    if items:
+        rows_facts = await session.execute(
+            select(Campaign.id, Event.facts_version)
+            .join(Event, Event.id == Campaign.event_id)
+            .where(Campaign.id.in_({item.campaign_id for item in items}))
+        )
+        facts = {campaign_id: version for campaign_id, version in rows_facts}
 
     responses = []
     for item in items:
@@ -805,6 +813,7 @@ async def item_responses(
             ItemResponse(
                 id=item.id,
                 campaign_id=item.campaign_id,
+                facts_version=facts[item.campaign_id],
                 kind=item.kind,
                 platform=item.platform,
                 variant=item.variant,

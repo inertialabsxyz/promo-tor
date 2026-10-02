@@ -61,7 +61,15 @@ async def approve_item(
     principal: PrincipalDep,
     actor: StaffActorDep,
 ) -> ItemResponse:
-    """Approve the item's current content. `content_hash` must be the hash the approver saw."""
+    """Approve the item's current content. `content_hash` and `facts_version` must be the ones
+    the approver saw."""
     item = await service.get_item(session, principal.organisation_id, item_id, for_update=True)
-    await approvals.approve(rt, session, item, content_hash=body.content_hash, actor=actor)
+    await approvals.approve(
+        rt,
+        session,
+        item,
+        content_hash=body.content_hash,
+        facts_version=body.facts_version,
+        actor=actor,
+    )
     return await service.item_response(session, item)

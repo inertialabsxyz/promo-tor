@@ -277,7 +277,7 @@ async def test_nothing_can_be_edited_approved_or_created_after_cancellation(
     assert edit.status_code == 409
     approval = await client.post(
         f"/v1/items/{item['id']}/approve",
-        json={"content_hash": item["content_hash"]},
+        json={"content_hash": item["content_hash"], "facts_version": item["facts_version"]},
         headers=org.headers,
     )
     assert approval.status_code == 409

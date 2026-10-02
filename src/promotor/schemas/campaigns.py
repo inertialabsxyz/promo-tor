@@ -58,9 +58,14 @@ class RegenerateRequest(RequestModel):
 
 
 class ApproveRequest(RequestModel):
-    """Body of `POST /items/{id}/approve`: the hash of the content the approver saw."""
+    """Body of `POST /items/{id}/approve`: what the approver saw.
+
+    Both come from the item as it was shown: the hash of its content, and the version of the
+    event facts (date, venue, price, title) it was shown alongside.
+    """
 
     content_hash: ContentHash
+    facts_version: int = Field(ge=1)
 
 
 class ApprovalResponse(ResponseModel):
@@ -93,6 +98,8 @@ class VersionListResponse(ResponseModel):
 class ItemResponse(ResponseModel):
     id: uuid.UUID
     campaign_id: uuid.UUID
+    # The event's current facts version; an approval must name the one the approver saw.
+    facts_version: int
     kind: ItemKind
     platform: Platform | None
     variant: Variant | None

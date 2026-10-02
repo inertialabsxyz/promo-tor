@@ -93,7 +93,7 @@ async def _exercise_the_api(
     await recorder.request(
         "POST",
         f"/v1/items/{email['id']}/approve",
-        json={"content_hash": edited["content_hash"]},
+        json={"content_hash": edited["content_hash"], "facts_version": edited["facts_version"]},
         headers=org.headers,
     )
     await recorder.request(

@@ -43,6 +43,7 @@ async def test_campaign_creation_approval_and_edits_are_recorded_with_who_and_wh
     assert approved["detail"] == {
         "version_id": item["current_version_id"],
         "content_hash": item["content_hash"],
+        "facts_version": 1,
     }
     assert entries[0]["detail"]["source"] == "edited"
 

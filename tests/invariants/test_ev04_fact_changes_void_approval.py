@@ -207,7 +207,8 @@ async def test_published_items_are_never_changed_and_the_host_is_told(
         CHANGES, {"delivery_id": "d-1", "type": "updated", "event": {**event, "price": "€15"}}
     )
     after = await get_item(client, org, published["id"])
-    assert after == before
+    # Nothing about the item changed; only the event's facts version it is shown alongside.
+    assert after == {**before, "facts_version": 2}
     assert after["status"] == "published"
 
     await outbound.deliver_due(rt, rt.clock.now())
@@ -237,6 +238,37 @@ async def test_a_voided_item_can_be_reapproved_against_the_new_facts(
     assert again["approval"]["valid"] is True
     assert again["approval"]["id"] != approved["approval"]["id"]
     assert await _has_valid_approval(rt, approved["id"])
+
+
+async def test_an_approval_given_against_the_old_facts_is_refused(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    # A fact change must not be undone by an approver whose screen predates it: the content is
+    # unchanged, so only the facts version tells the two apart.
+    for seen in (
+        await approve(client, org, find_item(campaign, "email")),
+        find_item(campaign, "social", "x", "announce"),
+    ):
+        assert seen["facts_version"] == 1
+    await signed_post(
+        CHANGES, {"delivery_id": "d-1", "type": "updated", "event": {**event, "venue": "Hall"}}
+    )
+    for kind, platform, variant in (("email", None, None), ("social", "x", "announce")):
+        seen = find_item(campaign, kind, platform, variant)
+        response = await client.post(
+            f"/v1/items/{seen['id']}/approve",
+            json={"content_hash": seen["content_hash"], "facts_version": 1},
+            headers=org.headers,
+        )
+        assert response.status_code == 409
+        assert response.json()["error"] == "facts_changed"
+        assert (await get_item(client, org, seen["id"]))["status"] == "needs_reapproval"
+        assert not await _has_valid_approval(rt, seen["id"])
 
 
 async def test_a_cancellation_voids_every_pending_approval(

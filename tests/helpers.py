@@ -52,7 +52,7 @@ async def approve(client: httpx.AsyncClient, org: Org, item: dict[str, Any]) -> 
     """Approve an item's current content through the API and return the item."""
     response = await client.post(
         f"/v1/items/{item['id']}/approve",
-        json={"content_hash": item["content_hash"]},
+        json={"content_hash": item["content_hash"], "facts_version": item["facts_version"]},
         headers=org.headers,
     )
     assert response.status_code == 200, response.text
