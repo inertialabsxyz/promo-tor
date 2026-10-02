@@ -553,7 +553,9 @@ pending run per campaign and trigger type exists at a time.
   - `rewrite` → add the version to the target, approve it;
   - `reschedule` → set the target's slot; `pause` → pause the target.
   The body may carry edited `content`; it must carry the `content_hash` of what is being
-  accepted. The approval is recorded for the acting user against that hash (EV-12).
+  accepted. The approval is recorded for the acting user against that hash (EV-12), through
+  `approvals.approve` with the proposal's `facts_version` and `allow_sold_out=True`: acceptance
+  is the only approval a `sold_out` event still takes (§5).
 - **Reject.** Stores an optional reason, which later runs for the organisation can read.
 - **Sold-out (FR-19).** The `sold_out` trigger asks for a replacement for each paused
   `lastcall` item: a `new_post` proposal with `replaces_item_id` set. Accepting it cancels the
