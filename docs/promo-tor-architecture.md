@@ -802,9 +802,11 @@ These go beyond what the requirements state. Each is built as described unless c
     the broadcast's status first. A create whose answer was lost leaves an unused draft at
     Resend — a draft is never delivered — rather than risk a second send (§10.3, §11).
 27. **Which Resend answers mean the key was rejected:** a `401`, or a `403` other than a
-    `validation_error` (an unverified domain, a contacts quota). Those fail the item with
-    `connection_expired`; any other refusal is `channel_error` and leaves the connection
-    `connected`. A rate limit, a lock or a `5xx` is retried within the grace window (§13).
+    `validation_error` (an unverified domain, a contacts quota) or `email_above_quota` — so a
+    `403` that carries no Resend error name counts as a rejected key, as Resend's response-code
+    table says. Those fail the item with `connection_expired`; any other refusal is
+    `channel_error` and leaves the connection `connected`. A rate limit, a lock or a `5xx` is
+    retried within the grace window (§13).
 28. **Disconnecting deletes the connection** rather than marking it; `revoked` is for access the
     platform withdrew (§13). Connecting email does not call Resend to check the key or the
     from-address (§13).
