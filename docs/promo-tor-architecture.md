@@ -185,7 +185,10 @@ columns hold `MultiFernet` ciphertext.
 | `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, cost_usd, error | FR-16, NFR-8 |
 | `proposals` | campaign_id, agent_run_id, kind (`new_post`, `reschedule`, `rewrite`, `pause`), status (`open`, `accepted`, `rejected`, `expired`), target_item_id, replaces_item_id, platform, proposed_content (jsonb), proposed_content_hash, proposed_scheduled_at, rationale, evidence (jsonb), base_version_id, base_scheduled_at, facts_version, event_status, decided_by, decided_at, reject_reason, expire_reason | FR-17, FR-18 |
 
-Every table also has `created_at`. `webhook_outbox` adds `last_error` and `delivered_at`. A
+Every table also has `created_at`, except the five whose rows already record when they were
+written (`approvals.approved_at`, `publish_attempts.started_at`, `webhook_receipts.received_at`,
+`audit_log.at`, `metric_samples.collected_at`). `events` and `connections` add `updated_at`;
+`webhook_outbox` adds `last_error` and `delivered_at`. A
 partial unique index allows one standing (not voided) approval per item, and one pending
 `agent_runs` row per campaign and trigger (§14.2).
 
@@ -606,8 +609,9 @@ outcome; agent tokens used and cost.
 ## 17. Testing
 
 - **Clock.** Everything takes a `Clock`. Tests use `tests/fakes/clock.py`.
-- **Database.** Integration and invariant tests run against the Compose Postgres, each test in
-  a clean schema. Unit tests need no database.
+- **Database.** Integration and invariant tests run against the Compose Postgres, in a schema
+  created for the run, and every test starts with all of its tables empty. Unit tests need no
+  database.
 - **Fakes** in `tests/fakes/`: promo-kit, the recording channel, the asset store, the agent
   model, the host webhook receiver. Real adapters are tested with `httpx.MockTransport` against
   recorded platform responses.
