@@ -526,7 +526,7 @@ The evals follow the template's convention: pytest over a golden set, kept out o
 - **Model comparison.** `make test-eval` runs the set once per model named in the
   `EVAL_MODELS` environment variable (comma-separated; default `Settings.agent_model`) and
   writes a summary per model: scenarios passed, tokens, cost and latency.
-- **Gate.** `make test-eval` needs `ANTHROPIC_API_KEY`; without it the eval tests are skipped
+- **Gate.** `make test-eval` needs `PROMOTOR_ANTHROPIC_API_KEY`; without it the eval tests are skipped
   with a clear message. `make test` and `make check` run `tests/unit`, `tests/integration` and
   `tests/invariants` only.
 

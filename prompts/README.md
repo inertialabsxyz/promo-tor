@@ -79,7 +79,7 @@ Step 7 (single agent):   A.8 — Integration and verification
 
 ## Before dispatching
 
-- **Confirm architecture §19.** It lists ten choices the briefs build on that go beyond the
+- **Confirm architecture §19.** It lists eleven choices the briefs build on that go beyond the
   requirements. Changing one after A.1 is merged is more expensive than changing it now.
 - **Platform checks (requirements §9).** Before A.5: confirm the X API tier covers posting and
   reading post metrics. Before A.6: confirm the centre's Instagram account is a Business or

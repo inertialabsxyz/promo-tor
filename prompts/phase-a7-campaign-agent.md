@@ -104,9 +104,9 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
     `AnthropicAgentModel`, once per model in `EVAL_MODELS`, with promo-kit faked. Every
     assertion is code-checkable: no LLM judge and no manual scoring. Write a per-model summary
     (scenarios passed, tokens, cost, latency). Skip with a clear message when
-    `ANTHROPIC_API_KEY` is not set. `make test-eval` runs them; `make check` does not.
+    `PROMOTOR_ANTHROPIC_API_KEY` is not set. `make test-eval` runs them; `make check` does not.
 14. Document in `tests/eval/README.md` what each assertion checks and how to read the
-    comparison. If `ANTHROPIC_API_KEY` is available, run
+    comparison. If `PROMOTOR_ANTHROPIC_API_KEY` is available, run
     `EVAL_MODELS=claude-opus-5-5,claude-sonnet-5-5,claude-haiku-4-5-20251001 make test-eval`
     and put the summary in the PR body. If it is not, say so in the PR body; do not invent
     results.
@@ -134,7 +134,7 @@ grep -rnE '^(from|import) promotor\.(approvals|scheduler|publisher|channels)' sr
                                   # → no output
 PROMOTOR_AGENT_ENABLED=false pytest tests/integration -q -k agent_disabled
                                   # → pass: no runs are created and publishing is unaffected
-make test-eval                    # → pass, with a per-model summary (needs ANTHROPIC_API_KEY;
+make test-eval                    # → pass, with a per-model summary (needs PROMOTOR_ANTHROPIC_API_KEY;
                                   #   skipped without it; not part of make check)
 ```
 

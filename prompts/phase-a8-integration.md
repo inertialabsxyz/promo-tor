@@ -61,7 +61,7 @@ requirement against the code, removes anything out of scope, and brings the docs
    add `docs/deployment.md`: environment variables, the Neon pooled and direct URLs, the
    migration step, running the worker, rotating the encryption key, and the R2, Resend, X and
    Meta setup each need.
-8. **Evals.** If `ANTHROPIC_API_KEY` is available, run `make test-eval` across the candidate
+8. **Evals.** If `PROMOTOR_ANTHROPIC_API_KEY` is available, run `make test-eval` across the candidate
    models (`EVAL_MODELS`) and record the comparison table in the PR body. If not, say so; do not invent
    results.
 
