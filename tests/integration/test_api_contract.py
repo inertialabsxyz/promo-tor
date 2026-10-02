@@ -1,10 +1,12 @@
 """The response contract: error shape, status codes, stubs and the OpenAPI document (§7)."""
 
+import json
 from typing import Any
 
 import httpx
 import pytest
-from tests.helpers import Org
+from tests.conftest import SignedPost
+from tests.helpers import Org, find_item
 
 from promotor.api.app import create_app
 from promotor.runtime import Runtime
@@ -164,6 +166,50 @@ async def test_later_phase_routes_validate_their_bodies_before_the_stub(
     ):
         response = await client.request(method, path, json=body, headers=org.headers)
         assert response.status_code == 400, (path, body)
+
+
+async def test_text_the_database_cannot_store_is_a_400_not_a_500(
+    client: httpx.AsyncClient,
+    org: Org,
+    campaign: dict[str, Any],
+    signed_post: SignedPost,
+    event: dict[str, Any],
+) -> None:
+    landing = find_item(campaign, "landing")
+    content = {key: landing["content"][key] for key in ("meta_title", "meta_description")}
+    for bad in ("a\x00b", "a\ud800b"):
+        calls = [
+            ("POST", "/v1/campaigns", {"event": {**event, "title": bad}}),
+            (
+                "PUT",
+                f"/v1/items/{landing['id']}/content",
+                {"content": {**content, "body_html": "<p>x</p>", "json_ld": {"name": bad}}},
+            ),
+        ]
+        for method, path, body in calls:
+            response = await client.request(
+                method,
+                path,
+                # Sent as escaped JSON, the way a client would have to send it.
+                content=json.dumps(body).encode(),
+                headers={**org.headers, "Content-Type": "application/json"},
+            )
+            assert response.status_code == 400, (path, response.text)
+            assert response.json()["error"] == "validation_error"
+        change = await signed_post(
+            "/v1/events/evt-1001/changes", {"delivery_id": bad, "type": "sold_out"}
+        )
+        assert change.status_code == 400
+
+    audit = await client.get("/v1/audit", params={"action": "a\x00b"}, headers=org.headers)
+    assert audit.status_code == 400
+    named = await client.get(
+        "/v1/audit", params={"action": "campaign.created"}, headers=org.headers
+    )
+    assert [entry["action"] for entry in named.json()["entries"]] == ["campaign.created"]
+    # Nothing was stored or changed by the refused calls.
+    unchanged = await client.get(f"/v1/campaigns/{campaign['id']}", headers=org.headers)
+    assert unchanged.json() == campaign
 
 
 async def test_responses_carry_a_correlation_id(client: httpx.AsyncClient) -> None:

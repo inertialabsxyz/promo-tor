@@ -114,3 +114,27 @@ def test_content_models_are_strict() -> None:
 def test_every_documented_model_is_exported() -> None:
     for model in (*schemas.REQUEST_MODELS, *schemas.RESPONSE_MODELS):
         assert model.__name__ in schemas.__all__ or model.__name__ in {"ErrorResponse"}
+
+
+@pytest.mark.parametrize("bad", ["a\x00b", "a\ud800b"])
+def test_text_that_cannot_be_stored_is_rejected_anywhere_in_a_request(bad: str) -> None:
+    # Postgres cannot hold a NUL, and an unpaired surrogate is not valid UTF-8.
+    bodies: list[tuple[type[BaseModel], dict[str, Any]]] = [
+        (EventIn, {**EVENT, "venue": bad}),
+        (CampaignCreateRequest, {"event": EVENT, "options": {"brand_voice_examples": [bad]}}),
+        (EventChangeRequest, {"delivery_id": bad, "type": "sold_out"}),
+        (schemas.EditContentRequest, {"content": {"json_ld": {"name": [bad]}}}),
+        (schemas.EditContentRequest, {"content": {"json_ld": {bad: 1}}}),
+        (schemas.ProposalAcceptRequest, {"content": {"text": bad}}),
+        (schemas.ProposalRejectRequest, {"reason": bad}),
+    ]
+    for model, body in bodies:
+        with pytest.raises(ValidationError) as raised:
+            model.model_validate(body)
+        # The error never echoes the text it refused.
+        assert bad not in str(raised.value.errors(include_input=False))
+
+
+def test_ordinary_unicode_text_is_accepted() -> None:
+    event = EventIn.model_validate({**EVENT, "title": "Café \U0001f3b7 night\n\ttonight"})
+    assert event.title == "Café \U0001f3b7 night\n\ttonight"

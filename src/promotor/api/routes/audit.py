@@ -20,7 +20,7 @@ async def query_audit(
     principal: PrincipalDep,
     campaign_id: uuid.UUID | None = None,
     item_id: uuid.UUID | None = None,
-    action: Annotated[str | None, Query(max_length=100)] = None,
+    action: Annotated[str | None, Query(max_length=100, pattern=r"^[A-Za-z0-9_.:-]+$")] = None,
     actor_type: ActorType | None = None,
     since: AwareDatetime | None = None,
     until: AwareDatetime | None = None,
