@@ -61,8 +61,8 @@ requirement against the code, removes anything out of scope, and brings the docs
    add `docs/deployment.md`: environment variables, the Neon pooled and direct URLs, the
    migration step, running the worker, rotating the encryption key, and the R2, Resend, X and
    Meta setup each need.
-8. **Evals.** If `ANTHROPIC_API_KEY` is available, run `make evals` across the candidate
-   models and record the comparison table in the PR body. If not, say so; do not invent
+8. **Evals.** If `ANTHROPIC_API_KEY` is available, run `make test-eval` across the candidate
+   models (`EVAL_MODELS`) and record the comparison table in the PR body. If not, say so; do not invent
    results.
 
 ### Do Not Touch
@@ -78,8 +78,8 @@ requirement against the code, removes anything out of scope, and brings the docs
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → EV-1 to EV-14 all pass
-uv run pytest tests/integration/test_end_to_end.py -q
+pytest tests/invariants -q # → EV-1 to EV-14 all pass
+pytest tests/integration/test_end_to_end.py -q
                                   # → all six scenarios pass
 grep -rn 'NotImplementedError("Phase A' src/promotor
                                   # → no output

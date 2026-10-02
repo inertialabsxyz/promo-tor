@@ -57,13 +57,13 @@ S3-compatible asset store and expires them. It does not build email or social ch
 ### Do Not Touch
 
 - Frozen files (listed above) — read only. If one needs changing, stop and report.
-- `pyproject.toml`, `uv.lock` — every dependency you need is already declared. If one is
+- `pyproject.toml` — every dependency you need is already declared. If one is
   missing, stop and report; a lockfile edit would conflict with the parallel phase.
 - `connections/`, `channels/email.py`, `api/routes/connections.py` — Phase A.4 is working on
   these right now, in parallel. Do not open them.
 - `scheduler/`, `publisher/`, `channels/fake.py` — A.2's. `campaigns/`, `approvals/`, `events/`,
   `audit/`, `webhooks/`, `promokit/` — A.1's. Call them; do not edit them.
-- `channels/x.py`, `channels/instagram.py`, `metrics/`, `agent/`, `proposals/`, `evals/` — later
+- `channels/x.py`, `channels/instagram.py`, `metrics/`, `agent/`, `proposals/`, `tests/eval/` — later
   phases' stubs. Leave them as stubs.
 - Shared test files from earlier phases. Add new test files; do not edit existing invariant
   modules.
@@ -72,7 +72,7 @@ S3-compatible asset store and expires them. It does not build email or social ch
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → all earlier invariants plus test_ev08_landing pass
+pytest tests/invariants -q # → all earlier invariants plus test_ev08_landing pass
 grep -rn 'NotImplementedError' src/promotor/hosting src/promotor/channels/landing.py
                                   # → no output
 git diff --name-only main...HEAD | grep -E 'connections/|channels/email|routes/connections'

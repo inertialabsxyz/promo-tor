@@ -36,7 +36,7 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
     `agent.triggers.run_due` — already in the worker's `PERIODIC_TASKS`
   - `agent.triggers.enqueue` — a **hook** that currently does nothing and is already called
     when an event sells out, an item is published and an item fails
-  - `evals/run.py` and the `make evals` target
+  - `tests/eval/` is empty and `make test-eval` already exists
 - Sold-out already pauses the pending items (A.1). You add the replacement proposal.
 
 ### Your Task
@@ -97,18 +97,19 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
 
 **Part E — Evals (requirements §12; architecture §14.5)**
 
-12. `evals/scenarios/` — at least: slow sales, an underperforming post, a sell-out, a failed
-    publish, a healthy campaign (no proposal expected), a campaign already at the proposal
-    cap, and a campaign where staff rejected the same idea before.
-13. `evals/run.py` — `make evals MODELS=...` runs every scenario against each model named,
-    through the real `AnthropicAgentModel` with promo-kit faked, and prints one table per
-    run: per model, the relevance, timeliness and restraint scores, token cost and latency.
-    It exits non-zero if the default model is below the pass thresholds. It is not part of
-    `make check`.
-14. Document in `evals/README.md` how the scores are computed and how to read the comparison.
-    If `ANTHROPIC_API_KEY` is available, run it for `claude-opus-5-5`, `claude-sonnet-5-5`
-    and `claude-haiku-4-5-20251001` and put the table in the PR body. If it is not, say so in
-    the PR body; do not invent results.
+12. `tests/eval/golden/` — the golden set. At least: slow sales, an underperforming post, a
+    sell-out, a failed publish, a healthy campaign (no proposal expected), a campaign already
+    at the proposal cap, and a campaign where staff rejected the same idea before.
+13. `tests/eval/` — pytest tests that run every scenario through the real
+    `AnthropicAgentModel`, once per model in `EVAL_MODELS`, with promo-kit faked. Every
+    assertion is code-checkable: no LLM judge and no manual scoring. Write a per-model summary
+    (scenarios passed, tokens, cost, latency). Skip with a clear message when
+    `ANTHROPIC_API_KEY` is not set. `make test-eval` runs them; `make check` does not.
+14. Document in `tests/eval/README.md` what each assertion checks and how to read the
+    comparison. If `ANTHROPIC_API_KEY` is available, run
+    `EVAL_MODELS=claude-opus-5-5,claude-sonnet-5-5,claude-haiku-4-5-20251001 make test-eval`
+    and put the summary in the PR body. If it is not, say so in the PR body; do not invent
+    results.
 
 ### Do Not Touch
 
@@ -126,14 +127,15 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → EV-1 to EV-14 all pass
+pytest tests/invariants -q # → EV-1 to EV-14 all pass
 grep -rn 'NotImplementedError("Phase A' src/promotor
                                   # → no output (no stubs remain)
 grep -rnE '^(from|import) promotor\.(approvals|scheduler|publisher|channels)' src/promotor/agent
                                   # → no output
-PROMOTOR_AGENT_ENABLED=false uv run pytest tests/integration -q -k agent_disabled
+PROMOTOR_AGENT_ENABLED=false pytest tests/integration -q -k agent_disabled
                                   # → pass: no runs are created and publishing is unaffected
-make evals MODELS=claude-opus-5-5 # → a score table (needs ANTHROPIC_API_KEY; not part of make check)
+make test-eval                    # → pass, with a per-model summary (needs ANTHROPIC_API_KEY;
+                                  #   skipped without it; not part of make check)
 ```
 
 Then run the review gate — its prompt must ask for the agent eval result — and open the draft

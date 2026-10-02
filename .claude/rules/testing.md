@@ -13,7 +13,9 @@ make lint        # ruff format --check + ruff check
 make typecheck   # mypy over the package
 make test        # all tests: unit + integration + invariants
 make test-unit   # pytest tests/unit  (pure functions, no network)
+make test-eval   # pytest tests/eval  (agent golden set; calls the real model; not in make check)
 make fix         # ruff format + ruff check --fix (auto-fix safe issues)
+make install     # one-time setup: pip install -e ".[dev]"
 ```
 
 The Makefile does not exist until the Phase A foundation lands (requirements §13). Until then
@@ -76,9 +78,11 @@ call and a scripted fake model, then assert on what was (and was not) published.
 | EV-13 Stale proposals expire | a stale proposal (slot passed, base/facts changed, cancelled or sold out) can't be accepted | FR-17, D4, FR-6, FR-12 |
 | EV-14 Agent failure is isolated | an agent error/timeout/budget stop never blocks a publish | NFR-8 |
 
-**Agent evals** are separate from the invariants: an offline scenario set scoring proposal quality
-(requirements §12). Run it before merging any change to the agent's prompt, tools or model; it is
-not part of `make check`.
+**Agent evals** are separate from the invariants: a golden set of campaign scenarios in
+`tests/eval/`, run through the real model and checked by objective, code-checkable assertions —
+no human or model judgment (requirements §12, architecture §14.5). Run `make test-eval` before
+merging any change to the agent's prompt, tools or model; it is not part of `make check` and is
+the one place a real LLM is called.
 
 ## What to test at each layer
 

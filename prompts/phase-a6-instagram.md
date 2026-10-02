@@ -75,14 +75,14 @@ account and publishes approved posts — poster plus caption — to it. It is th
   routes in `api/routes/connections.py` — A.4's. The X branch of the OAuth routes — A.5's.
 - `scheduler/`, `publisher/`, `channels/fake.py` — A.2's. `campaigns/`, `approvals/`, `events/`,
   `audit/`, `webhooks/`, `promokit/` — A.1's.
-- `metrics/`, `agent/`, `proposals/`, `evals/` — A.7's stubs.
+- `metrics/`, `agent/`, `proposals/`, `tests/eval/` — A.7's stubs.
 - Existing invariant modules. Add new test files.
 
 ### Verification
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → all earlier invariants plus test_ev08_instagram, test_ev09_instagram pass
+pytest tests/invariants -q # → all earlier invariants plus test_ev08_instagram, test_ev09_instagram pass
 grep -rn 'NotImplementedError' src/promotor/channels src/promotor/connections src/promotor/hosting
                                   # → no output (every channel is now implemented)
 git diff main...HEAD -- src/promotor/channels/x.py

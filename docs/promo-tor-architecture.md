@@ -36,7 +36,8 @@ both survive restarts (NFR-2).
 
 | Concern | Choice | Notes |
 |---|---|---|
-| Language / packaging | Python 3.13, `uv`, `src/` layout, package `promotor` | D7 |
+| Project scaffold | the `inertialabsxyz/python-claude` template: `Makefile`, `pyproject.toml`, `.gitignore`, `src/` layout, `tests/` layout | package renamed from `app` to `promotor` |
+| Language / packaging | Python (`requires-python >= 3.11`; CI and the Docker image run 3.13), setuptools, `pip install -e ".[dev]"` via `make install` | D7 |
 | API | FastAPI, uvicorn, Pydantic v2 | |
 | Config | `pydantic-settings` (environment variables) | NFR-6; §15 |
 | Database | Postgres 17 (Neon in production) | D10 |
@@ -99,8 +100,8 @@ src/promotor/
   metrics/service.py        sales intake, metric collection (§14.1)         A.7
   agent/model.py, tools.py, prompt.py, runner.py, triggers.py  (§14)        A.7
   proposals/service.py      create, accept, reject, expire (§14.4)          A.7
-evals/                      agent eval scenarios and runner (§14.5)         A.7
 tests/unit/, tests/integration/, tests/invariants/, tests/fakes/            each phase adds its own files
+tests/eval/                 agent golden set and eval tests (§14.5)         A.7
 ```
 
 ### 3.1 Stubs and pre-wiring
@@ -511,12 +512,22 @@ pending run per campaign and trigger type exists at a time.
 
 ### 14.5 Evals
 
-`evals/scenarios/` holds campaign scenarios (state, metrics, sales pace, history) with the
-expected outcome: which proposal kinds are acceptable, or that none should be raised.
-`make evals MODELS=<comma-separated model names>` runs every scenario against each model
-through the real `AnthropicAgentModel` with promo-kit faked, and reports per model: relevance,
-timeliness and restraint scores, token cost and latency. `make evals` is not part of
-`make check` and needs `ANTHROPIC_API_KEY`.
+The evals follow the template's convention: pytest over a golden set, kept out of `make check`.
+
+- **Golden set.** `tests/eval/golden/` holds campaign scenarios (state, metrics, sales pace,
+  proposal history) with the expected outcome: which proposal kinds are acceptable, the valid
+  window for a proposed slot, or that no proposal should be raised.
+- **Tests.** `tests/eval/` runs every scenario through the real `AnthropicAgentModel`, with
+  promo-kit faked and the model pinned by ID at a fixed, low temperature. Every assertion is
+  code-checkable — no human or model judgment: the proposal's kind is acceptable (relevance),
+  its slot is inside the window (timeliness), nothing is proposed where nothing is expected
+  and the open-proposal cap is respected (restraint), and no proposal targets a published item.
+- **Model comparison.** `make test-eval` runs the set once per model named in the
+  `EVAL_MODELS` environment variable (comma-separated; default `Settings.agent_model`) and
+  writes a summary per model: scenarios passed, tokens, cost and latency.
+- **Gate.** `make test-eval` needs `ANTHROPIC_API_KEY`; without it the eval tests are skipped
+  with a clear message. `make test` and `make check` run `tests/unit`, `tests/integration` and
+  `tests/invariants` only.
 
 ---
 

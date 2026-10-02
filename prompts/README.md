@@ -44,13 +44,13 @@ Step 7 (single agent):   A.8 — Integration and verification
 
 | Phase | File | Owns (writes) | Depends on | Parallel? |
 |---|---|---|---|---|
-| A.1 Foundation | `phase-a1-foundation.md` | project scaffold; every frozen file; `campaigns/`, `approvals/`, `events/`, `audit/`, `webhooks/`, `promokit/`, A.1 routes; all stubs | nothing | no |
+| A.1 Foundation | `phase-a1-foundation.md` | project scaffold (from the `python-claude` template); every frozen file; `campaigns/`, `approvals/`, `events/`, `audit/`, `webhooks/`, `promokit/`, A.1 routes; all stubs | nothing | no |
 | A.2 Scheduler and publish pipeline | `phase-a2-scheduler.md` | `scheduler/`, `publisher/`, `channels/fake.py`, `api/routes/schedule.py` | A.1 | no |
 | A.3 Landing page and poster hosting | `phase-a3-hosting.md` | `hosting/`, `channels/landing.py` | A.2 | with A.4 |
 | A.4 Email | `phase-a4-email.md` | `connections/crypto.py`, `connections/service.py`, `channels/email.py`, `api/routes/connections.py` (non-OAuth) | A.2 | with A.3 |
 | A.5 X | `phase-a5-x.md` | `connections/oauth.py`, `channels/x.py`, OAuth routes in `api/routes/connections.py` | A.3, A.4 | no |
 | A.6 Instagram | `phase-a6-instagram.md` | `channels/instagram.py`, Instagram parts of `connections/oauth.py` and of the OAuth routes in `api/routes/connections.py` | A.5 | no |
-| A.7 Campaign agent | `phase-a7-campaign-agent.md` | `metrics/`, `agent/`, `proposals/`, `evals/`, `api/routes/sales.py`, `api/routes/proposals.py` | A.6 | no |
+| A.7 Campaign agent | `phase-a7-campaign-agent.md` | `metrics/`, `agent/`, `proposals/`, `tests/eval/`, `api/routes/sales.py`, `api/routes/proposals.py` | A.6 | no |
 | A.8 Integration | `phase-a8-integration.md` | end-to-end tests, docs, scope sweep | A.7 | no |
 
 ## Conventions shared by every phase
@@ -81,7 +81,7 @@ Step 7 (single agent):   A.8 — Integration and verification
   Creator account and re-check Meta's app review rules.
 - **Accounts needed for live use, not for the build:** a Neon database, a Resend account with a
   verified sending domain, a Cloudflare R2 bucket with a public domain, X and Meta developer
-  apps, an Anthropic API key (also needed to run `make evals` in A.7).
+  apps, an Anthropic API key (also needed to run `make test-eval` in A.7).
 
 ## How to dispatch
 

@@ -72,7 +72,7 @@ as a Resend broadcast to a provider audience ID. It does not build OAuth or soci
 ### Do Not Touch
 
 - Frozen files (listed above) — read only. If one needs changing, stop and report.
-- `pyproject.toml`, `uv.lock` — every dependency you need is already declared. If one is
+- `pyproject.toml` — every dependency you need is already declared. If one is
   missing, stop and report; a lockfile edit would conflict with the parallel phase.
 - `hosting/`, `channels/landing.py` — Phase A.3 is working on these right now, in parallel. Do
   not open them.
@@ -80,7 +80,7 @@ as a Resend broadcast to a provider audience ID. It does not build OAuth or soci
   A.6's. Leave them as stubs.
 - `scheduler/`, `publisher/`, `channels/fake.py` — A.2's. `campaigns/`, `approvals/`, `events/`,
   `audit/`, `webhooks/`, `promokit/` — A.1's. Call them; do not edit them.
-- `channels/x.py`, `channels/instagram.py`, `metrics/`, `agent/`, `proposals/`, `evals/` — later
+- `channels/x.py`, `channels/instagram.py`, `metrics/`, `agent/`, `proposals/`, `tests/eval/` — later
   phases' stubs.
 - Shared test files from earlier phases. Add new test files; do not edit existing invariant
   modules.
@@ -89,7 +89,7 @@ as a Resend broadcast to a provider audience ID. It does not build OAuth or soci
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → all earlier invariants plus the three *_email modules pass
+pytest tests/invariants -q # → all earlier invariants plus the three *_email modules pass
 grep -rn 'NotImplementedError' src/promotor/connections/crypto.py \
   src/promotor/connections/service.py src/promotor/channels/email.py
                                   # → no output

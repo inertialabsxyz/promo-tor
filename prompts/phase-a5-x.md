@@ -76,14 +76,14 @@ social posts to it. It does not build Instagram.
   A.2's. `campaigns/`, `approvals/`, `events/`, `audit/`, `webhooks/`, `promokit/` — A.1's.
 - `channels/instagram.py` and the Instagram branch of the OAuth routes — A.6's. Leave them as
   stubs returning `501`.
-- `metrics/`, `agent/`, `proposals/`, `evals/` — A.7's stubs.
+- `metrics/`, `agent/`, `proposals/`, `tests/eval/` — A.7's stubs.
 - Existing invariant modules. Add new test files.
 
 ### Verification
 
 ```bash
 make check                        # → pass
-uv run pytest tests/invariants -q # → all earlier invariants plus test_ev08_x, test_ev09_x pass
+pytest tests/invariants -q # → all earlier invariants plus test_ev08_x, test_ev09_x pass
 grep -rn 'NotImplementedError' src/promotor/channels/x.py
                                   # → no output
 grep -n 'NotImplementedError' src/promotor/connections/oauth.py
