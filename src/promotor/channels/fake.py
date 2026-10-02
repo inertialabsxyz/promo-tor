@@ -87,9 +87,12 @@ class FakeChannelAdapter:
 
     # --- Scripting ------------------------------------------------------------------------
 
-    def fail_transient(self, times: int = 1, message: str = "the fake channel is busy") -> None:
-        """The next `times` publishes raise `TransientError`; the channel has no post."""
-        self._script.extend(_Step(False, TransientError(message)) for _ in range(times))
+    def fail_transient(
+        self, times: int = 1, message: str = "the fake channel is busy", *, accepted: bool = False
+    ) -> None:
+        """The next `times` publishes raise `TransientError`. With `accepted`, the channel took
+        the post before it reported the error."""
+        self._script.extend(_Step(accepted, TransientError(message)) for _ in range(times))
 
     def fail_permanent(
         self, code: FailureCode = FailureCode.CHANNEL_ERROR, times: int = 1, message: str = ""

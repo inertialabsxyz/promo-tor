@@ -90,6 +90,15 @@ async def test_it_can_be_told_to_raise_a_transient_error(fake: FakeChannelAdapte
     assert len(fake.calls) == 3 and len(fake.posts) == 1
 
 
+async def test_a_transient_error_can_come_after_the_channel_took_the_post(
+    fake: FakeChannelAdapter,
+) -> None:
+    fake.fail_transient(accepted=True)
+    with pytest.raises(TransientError):
+        await fake.publish(_request(), MemoryCheckpoint())
+    assert len(fake.posts) == 1
+
+
 async def test_it_can_be_told_to_raise_a_permanent_error(fake: FakeChannelAdapter) -> None:
     fake.fail_permanent(FailureCode.CONNECTION_EXPIRED)
     with pytest.raises(PermanentError) as raised:
