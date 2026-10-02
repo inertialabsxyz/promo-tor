@@ -170,7 +170,10 @@ def verify_signature(
         return False
     if abs(int(now.timestamp()) - timestamp) > tolerance_seconds:
         return False
-    return hmac.compare_digest(_signature(secret, timestamp, body), given)
+    # Compared as bytes: `compare_digest` refuses a `str` with non-ASCII characters, and a header
+    # can carry them.
+    expected = _signature(secret, timestamp, body)
+    return hmac.compare_digest(expected.encode("ascii"), given.encode("utf-8"))
 
 
 async def verify_inbound_webhook(

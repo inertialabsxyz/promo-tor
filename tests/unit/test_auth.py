@@ -56,7 +56,16 @@ def test_a_valid_signature_verifies() -> None:
 
 
 @pytest.mark.parametrize(
-    "case", ["wrong_secret", "tampered_body", "too_old", "from_the_future", "missing", "garbage"]
+    "case",
+    [
+        "wrong_secret",
+        "tampered_body",
+        "too_old",
+        "from_the_future",
+        "missing",
+        "garbage",
+        "non_ascii",
+    ],
 )
 def test_a_bad_signature_is_rejected(case: str) -> None:
     header: str | None = auth.sign("s3cret", b"body", NOW)
@@ -71,6 +80,9 @@ def test_a_bad_signature_is_rejected(case: str) -> None:
         now = NOW - timedelta(seconds=301)
     elif case == "missing":
         header = None
+    elif case == "non_ascii":
+        # A fresh timestamp, so the comparison itself is reached.
+        header = f"t={int(NOW.timestamp())},v1=\u00e9\u00e9"
     else:
         header = "t=abc,v1"
     assert not auth.verify_signature(secret, body, header, now, 300)
