@@ -71,7 +71,8 @@ account and publishes approved posts — poster plus caption — to it. It is th
 - The shared and X parts of `connections/oauth.py`, and `channels/x.py` — A.5's. Add the
   Instagram provider; do not change how X works. All A.5 tests must still pass unchanged.
 - `hosting/`, `channels/landing.py` — A.3's. Call `ensure_public_jpeg`; do not edit it.
-- `connections/crypto.py`, `connections/service.py`, `channels/email.py` — A.4's.
+- `connections/crypto.py`, `connections/service.py`, `channels/email.py` and the non-OAuth
+  routes in `api/routes/connections.py` — A.4's. The X branch of the OAuth routes — A.5's.
 - `scheduler/`, `publisher/`, `channels/fake.py` — A.2's. `campaigns/`, `approvals/`, `events/`,
   `audit/`, `webhooks/`, `promokit/` — A.1's.
 - `metrics/`, `agent/`, `proposals/`, `evals/` — A.7's stubs.

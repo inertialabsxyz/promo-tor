@@ -95,7 +95,7 @@ src/promotor/
   channels/instagram.py                                                     A.6
   hosting/store.py, landing.py, poster.py, expiry.py   (§12)                A.3
   connections/crypto.py, service.py   (§13)                                 A.4
-  connections/oauth.py      shared OAuth helpers, token refresh             A.5
+  connections/oauth.py      shared OAuth helpers, token refresh             A.5 (Instagram provider: A.6)
   metrics/service.py        sales intake, metric collection (§14.1)         A.7
   agent/model.py, tools.py, prompt.py, runner.py, triggers.py  (§14)        A.7
   proposals/service.py      create, accept, reject, expire (§14.4)          A.7
@@ -559,9 +559,9 @@ outcome; agent tokens used.
 - **Fakes** in `tests/fakes/`: promo-kit, the recording channel, the asset store, the agent
   model, the host webhook receiver. Real adapters are tested with `httpx.MockTransport` against
   recorded platform responses.
-- **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For EV-8
-  and EV-9, each channel adds its own module, `test_ev08_<channel>.py`, so parallel phases do
-  not edit the same file.
+- **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For
+  EV-8, EV-9 and EV-10, each channel or area adds its own module (e.g. `test_ev08_<channel>.py`,
+  `test_ev10_metrics.py`), so parallel phases do not edit the same file.
 
 | Invariant | First added in |
 |---|---|
@@ -597,7 +597,7 @@ These go beyond what the requirements state. Each is built as described unless c
    not collected at all, because storing them would break D5 (§11).
 8. **Validation errors are `400`,** matching promo-kit and `.claude/rules/testing.md`, not
    FastAPI's default `422`.
-9. **Working defaults** from requirements §10 (items 4, 5, 9, 10, 11) are the `Settings`
-   defaults in §15.
+9. **Working defaults** from requirements §10: items 4, 5 and 9 are the `Settings` defaults
+   in §15; item 10 is the sales payload in §14.1; item 11 is the host webhook in §8.2.
 10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
     self-service onboarding is Phase B.
