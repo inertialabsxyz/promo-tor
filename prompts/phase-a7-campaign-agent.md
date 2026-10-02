@@ -22,9 +22,9 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
 - Every channel adapter implements `fetch_metrics`, returning aggregate integers or `None`.
 - `promokit/client.py` has `regenerate(asset, event, tweak_hint)`; `tests/fakes/promokit.py`
   fakes it.
-- `campaigns/lifecycle.py`, `approvals/service.py` and `scheduler/service.py` expose the
-  operations that accepting a proposal needs: create an item, add a version, approve against
-  a content hash, set a slot, pause, cancel.
+- `campaigns/service.py`, `campaigns/lifecycle.py`, `approvals/service.py` and
+  `scheduler/service.py` expose the operations that accepting a proposal needs: add an item,
+  add a version, approve against a content hash, set a slot, pause, cancel.
 - Frozen contracts: `config.py` (every agent and metrics setting already exists), `schemas/`
   (sales and proposal models already exist), `db/` (`sales_snapshots`, `metric_samples`,
   `agent_runs` and `proposals` already exist), `worker.py`, `api/app.py`.
@@ -92,7 +92,8 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
 11. Integration tests: each trigger creates one pending run; the full path from a sales
     milestone to a proposal to acceptance to a published post; the sold-out path, where
     accepting the replacement cancels the paused original; rejection reasons appear in the
-    next run's tool results.
+    next run's tool results; and `test_agent_disabled`: with `Settings.agent_enabled` false,
+    no runs are created and publishing is unaffected.
 
 **Part E — Evals (requirements §12; architecture §14.5)**
 
@@ -106,7 +107,7 @@ ever proposes: it never approves, publishes, schedules, cancels or edits anythin
     `make check`.
 14. Document in `evals/README.md` how the scores are computed and how to read the comparison.
     If `ANTHROPIC_API_KEY` is available, run it for `claude-opus-5-5`, `claude-sonnet-5-5`
-    and `claude-haiku-4-5-20251001` and put the table in the PR body. If it is not, say so in
+    and `claude-haiku-4-5` and put the table in the PR body. If it is not, say so in
     the PR body; do not invent results.
 
 ### Do Not Touch

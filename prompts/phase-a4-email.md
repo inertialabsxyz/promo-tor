@@ -72,6 +72,8 @@ as a Resend broadcast to a provider audience ID. It does not build OAuth or soci
 ### Do Not Touch
 
 - Frozen files (listed above) — read only. If one needs changing, stop and report.
+- `pyproject.toml`, `uv.lock` — every dependency you need is already declared. If one is
+  missing, stop and report; a lockfile edit would conflict with the parallel phase.
 - `hosting/`, `channels/landing.py` — Phase A.3 is working on these right now, in parallel. Do
   not open them.
 - `connections/oauth.py` and the OAuth routes in `api/routes/connections.py` — A.5's and

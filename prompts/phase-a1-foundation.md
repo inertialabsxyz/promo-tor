@@ -26,8 +26,9 @@ and host webhooks. It does not schedule or publish anything.
 
 **Part A — Scaffold**
 
-1. Create the project per architecture §2: `pyproject.toml` (Python 3.13, `uv`, `src/promotor`),
-   `ruff`, `mypy --strict` and `pytest` configuration, `.gitignore`, `Dockerfile`,
+1. Create the project per architecture §2: `pyproject.toml` (Python 3.13, `uv`, `src/promotor`)
+   declaring every dependency in §2, including those only later phases use, so that no later
+   phase edits `pyproject.toml` or `uv.lock`; `ruff`, `mypy --strict` and `pytest` configuration, `.gitignore`, `Dockerfile`,
    `docker-compose.yml` with a Postgres 17 service, and `.env.example` listing every setting in
    architecture §15 with no real values.
 2. Create the `Makefile` with the targets in `.claude/rules/testing.md` (`check`, `lint`,
@@ -66,7 +67,9 @@ and host webhooks. It does not schedule or publish anything.
 13. `promokit/client.py` — architecture §9. Add `tests/fakes/promokit.py`.
 14. `campaigns/service.py`, `campaigns/lifecycle.py` and the campaign and item routes — FR-1,
     FR-2; architecture §5, §6, §9. Includes downloading the poster into `blobs` and creating
-    `derived` versions of dependent items when the poster changes.
+    `derived` versions of dependent items when the poster changes. Also expose the two
+    operations proposal acceptance (A.7, architecture §14.4) will call: add one item to a
+    campaign (origin `proposal`) and add a version with source `proposal`.
 15. `approvals/service.py` and the approve route — FR-3; architecture §5. Approval calls the
     `on_approved` hook and, once adapters exist, `ChannelAdapter.validate`.
 16. `events/service.py` and the changes route — FR-6, D4; architecture §8.1.
