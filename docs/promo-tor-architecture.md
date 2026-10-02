@@ -215,9 +215,11 @@ No table has a column for a recipient's name, address or any other personal data
   stores the bytes in `blobs`. Items that show the poster carry its `sha256`, so
   their hash covers the image. A new poster version creates a `derived` version of each
   unpublished dependent item, which voids that item's approval (EV-3).
-- **Approval.** The approve call must carry the `content_hash` the approver saw. It is rejected
-  with `409` if that is not the item's current hash. An approval is **valid** when it is not
-  voided and its hash equals the current version's hash.
+- **Approval.** The approve call must carry the `content_hash` and the `facts_version` the
+  approver saw; every item response gives both. It is rejected with `409` if that is not the
+  item's current hash, or not the event's current facts version — so a screen that predates a
+  fact change cannot re-approve content whose text did not change. An approval is **valid**
+  when it is not voided and its hash equals the current version's hash.
 - **Edits.** Any new version of an unpublished item voids its approval and returns it to
   `draft`. A published item's content cannot be changed (`409`); nor can one that is
   `publishing` or `cancelled`. Saving content identical to the current version creates no
@@ -277,7 +279,7 @@ the location, message and type of each error and never echo the request's values
 | `GET /items/{id}`, `GET /items/{id}/versions` | read an item, its versions | A.1 |
 | `PUT /items/{id}/content` | edit: new version (FR-2) | A.1 |
 | `POST /campaigns/{id}/assets/{asset}/regenerate` | regenerate `social`, `email`, `landing` or `poster`; body `tweak_hint`, optional `item_ids` (FR-2) | A.1 |
-| `POST /items/{id}/approve` | approve; body `content_hash` (FR-3) | A.1 |
+| `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version` (FR-3) | A.1 |
 | `POST /events/{host_event_ref}/changes` | signed host webhook (FR-6, §8.1) | A.1 |
 | `GET /audit` | query the audit trail (FR-14) | A.1 |
 | `GET /healthz`, `GET /metrics` | liveness, Prometheus | A.1 |
@@ -396,7 +398,9 @@ recorded as `published`; only if it does not is `publish` called again.
 `worker.py` calls each entry of `PERIODIC_TASKS` with the clock's `now` every
 `Settings.worker_tick_seconds`. A task that raises is logged and does not stop the others
 (EV-14). The agent task additionally runs with its own time limit, in the background, at most
-one at a time — so a slow run never holds up the tasks after it or the next tick.
+one at a time — so a slow run never holds up the tasks after it or the next tick. That limit is
+`Settings.agent_run_timeout_seconds`, the limit of one run, so `agent.triggers.run_due` starts
+at most one run per tick; the rest stay `pending` for the next.
 
 | Task | Owner |
 |---|---|
@@ -574,7 +578,8 @@ The evals follow the template's convention: pytest over a golden set, kept out o
 `Settings` fields, all from the environment (prefix `PROMOTOR_`), with defaults where shown:
 
 - **Core:** `environment` (`development`), `database_url`, `database_url_direct` (migrations),
-  `credentials_encryption_keys`, `worker_tick_seconds` (30).
+  `credentials_encryption_keys`, `worker_tick_seconds` (30), `worker_metrics_port` (unset: the
+  worker's metrics are not served).
 - **promo-kit:** `promokit_base_url`, `promokit_api_key`, `promokit_timeout_seconds` (120).
 - **Channels:** `enabled_channels` (`landing,email,x,instagram`), `email_provider` (`resend`;
   the registry picks the email adapter by this name, so another provider is a new adapter and
@@ -603,6 +608,10 @@ Structured JSON logs with a correlation ID per request and per worker task. Prom
 (NFR-5): items scheduled, published and failed per channel; publish latency against the
 scheduled time; token refresh failures; webhook deliveries; agent runs by outcome; proposals by
 outcome; agent tokens used and cost.
+
+The api and the worker are separate processes with separate registries. The api serves its own
+at `GET /metrics`; the worker serves its own — where publishing, webhook delivery and agent
+counters are incremented — on `Settings.worker_metrics_port`.
 
 ---
 
@@ -652,7 +661,9 @@ These go beyond what the requirements state. Each is built as described unless c
 2. **X posts are text only.** The poster is used on Instagram and the landing page, not on X.
 3. **Email has no default slot.** Staff choose a time or publish now (§10.1).
 4. **A late approval never publishes late**, except for items whose slot is "on approval" (§6).
-5. **The approve and accept calls must carry the content hash** the user saw (§5, §14.4).
+5. **The approve and accept calls must carry the content hash** the user saw (§5, §14.4). The
+   approve call must also carry the event's facts version. Accepting a proposal needs no
+   separate one: the proposal's own `facts_version` snapshot is checked for freshness.
 6. **Paused items are resumed through the API** (`/items/{id}/resume`); requirements FR-5 says
    only that staff resume or cancel them.
 7. **Resend aggregate stats.** If Resend only exposes per-recipient events, email metrics are
@@ -674,7 +685,3 @@ These go beyond what the requirements state. Each is built as described unless c
 13. **The API does not serve the poster image before it is published.** promo-tor stores the
     bytes and returns the poster's hash; §7 has no endpoint that returns an unpublished poster,
     so the review UI cannot show it until A.3 hosts it. If it must, that is an addition to §7.
-14. **Worker metrics are not exposed.** `GET /metrics` serves the api process's registry. The
-    counters the worker increments (published, failed, webhook deliveries, agent runs) need
-    their own exposition — a port on the worker, or a push gateway — which §15 does not yet
-    have a setting for.
