@@ -53,7 +53,9 @@ FastAPI's `TestClient` / `httpx.AsyncClient`, with promo-kit, every channel and 
 faked. Use for: campaign creation, edit/approve flows, event-change webhooks, metrics intake,
 proposal accept/reject, auth rejection, outbound host webhooks and the response-contract shape.
 
-**Invariant tests** — `tests/invariants/`, one module per invariant in requirements §12. Drive
+**Invariant tests** — `tests/invariants/`, one module per invariant in requirements §12
+(`test_ev<NN>_<name>.py`; EV-8, EV-9 and EV-10 also have one module per channel or area, e.g.
+`test_ev08_x.py`, so parallel phases never edit the same file). Drive
 the scheduler and the campaign agent with a controlled clock, fake channels that record every
 call and a scripted fake model, then assert on what was (and was not) published.
 
