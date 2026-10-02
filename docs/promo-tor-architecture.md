@@ -260,8 +260,9 @@ paused ◀── pause / sold-out (approved or scheduled) ──resume──▶ 
 
 ## 7. Public API
 
-Base path `/v1`. JSON only. Request models forbid unknown fields, and reject text Postgres
-cannot store (a NUL or an unpaired surrogate) anywhere in the body.
+Base path `/v1`. JSON only, except `GET /blobs/{sha256}`, whose `200` is the image bytes
+(`image/png` or `image/jpeg`); its errors are JSON. Request models forbid unknown fields, and
+reject text Postgres cannot store (a NUL or an unpaired surrogate) anywhere in the body.
 
 **Auth.** `Authorization: Bearer <api key>` identifies the organisation. Mutating calls made on
 behalf of staff carry `X-Actor: <host's user reference>`, stored only as the audit actor (NFR-4).
