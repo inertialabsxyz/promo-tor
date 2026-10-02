@@ -210,7 +210,7 @@ done: every invariant in requirements §12 exists as a test and is green under `
 
 ## 6. Per-phase file template
 
-```markdown
+````markdown
 # Step <N> — Phase <id>: <Name>
 
 **Branch:** `feat/phase-<id>-<short-name>`
@@ -247,7 +247,7 @@ make check                        # → pass (lint + type-check + tests incl. in
 Confirm <this phase's stub> no longer raises `NotImplementedError`.
 Then run the review gate and open the draft PR (`.claude/rules/review-gate.md`,
 `.claude/rules/pull-requests.md`).
-```
+````
 
 ---
 
@@ -313,4 +313,3 @@ siblings use separate branches and touch disjoint files; merge all before the ne
   Sequence when unsure.
 - **Vague verification** ("check it works") → agents can't self-confirm. Give commands and
   expected output, including the "stub no longer raises" check.
-```

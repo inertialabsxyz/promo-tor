@@ -98,4 +98,3 @@ A change to `docs/`, `CLAUDE.md` or `.claude/` goes through the same gate with t
 - Report `make check`, invariants and agent evals as `N/A (docs-only)`.
 
 The review agent does **not** open the PR. Once it reports back, proceed to open the draft PR.
-</content>
