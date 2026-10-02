@@ -1,0 +1,579 @@
+# Promo-tor — Architecture
+
+**Project:** promo-tor
+**Version:** 0.1 (draft)
+**Date:** 2026-10-02
+**Companion to:** `promo-tor-requirements.md` (referred to below as "requirements")
+
+This document fixes *how* promo-tor is built: the stack, the package layout, the data model and
+the API contract. The requirements remain the source of truth for *what* and *why*. Where this
+document makes a choice the requirements leave open, it is listed in §19 for confirmation.
+
+---
+
+## 1. Overview
+
+promo-tor is one Python codebase run as two processes from the same image:
+
+- **api** — a FastAPI app. Every action the host's UI performs is a call to it (D3).
+- **worker** — a loop that, on each tick, runs the periodic tasks: publish due items, deliver
+  host webhooks, expire landing pages, refresh tokens, collect metrics, run the campaign agent.
+
+```
+ticket system ──API + signed webhooks──▶ api ──▶ Postgres (Neon) ◀── worker ──▶ channels
+      ▲                                   │                             │       (landing · email · X · Instagram)
+      └────────── signed webhooks ────────┼─────────────────────────────┤
+                                          └──▶ promo-kit ◀──────────────┘ (regenerate, via the agent)
+                                                                        └──▶ Anthropic API (agent only)
+```
+
+All state is in Postgres. Neither process holds state in memory between requests or ticks, so
+both survive restarts (NFR-2).
+
+---
+
+## 2. Technology choices
+
+| Concern | Choice | Notes |
+|---|---|---|
+| Language / packaging | Python 3.13, `uv`, `src/` layout, package `promotor` | D7 |
+| API | FastAPI, uvicorn, Pydantic v2 | |
+| Config | `pydantic-settings` (environment variables) | NFR-6; §15 |
+| Database | Postgres 17 (Neon in production) | D10 |
+| DB access | SQLAlchemy 2 (async) with `psycopg` 3; Alembic migrations | psycopg works through Neon's pooled endpoint; migrations use the direct endpoint |
+| Scheduler | Own worker polling Postgres with `FOR UPDATE SKIP LOCKED` | D10; §10 |
+| Outbound HTTP | `httpx.AsyncClient` for promo-kit, Resend, X, Instagram and host webhooks | no vendor SDKs, so every call can be faked with `httpx.MockTransport` |
+| Asset store | `boto3` against the S3 API (Cloudflare R2), behind an `AssetStore` protocol | D6, D10 |
+| Images | Pillow (PNG → JPEG) | FR-9 |
+| Landing HTML | Jinja2 template; `nh3` to sanitise body HTML | FR-8 |
+| Credential encryption | `cryptography` (`MultiFernet`) | NFR-3 |
+| Agent LLM | `anthropic` (`AsyncAnthropic`), behind an `AgentModel` protocol | D9, D10 |
+| Logging / metrics | `structlog`, `prometheus-client` | NFR-5 |
+| Quality gate | `ruff`, `mypy --strict`, `pytest` + `pytest-asyncio`, via `make check` | `.claude/rules/testing.md` |
+| Local / test database | Postgres in Docker Compose | the test suite runs offline against it |
+| Packaging | Docker (one image, two commands) | NFR-7 |
+
+---
+
+## 3. Package layout and ownership
+
+"Owner" is the delivery phase (requirements §13) that implements the module. Phase A.1 creates
+**every** file below — implemented if A.1 owns it, otherwise as a stub (§3.1).
+
+```
+src/promotor/
+  config.py                 Settings (§15)                                  A.1  frozen
+  clock.py                  Clock protocol, SystemClock                     A.1  frozen
+  hashing.py                canonical JSON + content_hash (§5)              A.1  frozen
+  observability.py          logging setup, secret redaction, metrics (§16)  A.1
+  auth.py                   API-key auth, webhook signing/verification      A.1
+  admin.py                  CLI: create organisation, issue API key         A.1
+  worker.py                 tick loop over PERIODIC_TASKS (§10.4)           A.1  frozen
+  schemas/                  Pydantic request/response models (§7)           A.1  frozen
+  db/models.py, session.py  SQLAlchemy models (§4)                          A.1  frozen
+  db/migrations/            Alembic                                         A.1  frozen
+  api/app.py, deps.py, errors.py                                            A.1  frozen
+  api/routes/campaigns.py, items.py, events.py, audit.py, health.py         A.1
+  api/routes/schedule.py                                                    A.2
+  api/routes/connections.py                                                 A.4 (OAuth parts: A.5, A.6)
+  api/routes/sales.py, proposals.py                                         A.7
+  promokit/client.py        promo-kit HTTP client (§9)                      A.1
+  campaigns/service.py      create, edit, regenerate, versions              A.1
+  approvals/service.py      approve, void, validity (§5)                    A.1
+  events/service.py         event-change intake (§8.1)                      A.1
+  audit/service.py          audit trail                                     A.1
+  webhooks/outbound.py      host notifications outbox (§8.2)                A.1
+  scheduler/offsets.py, service.py   slots, overrides, pause, kill switch   A.2
+  publisher/pipeline.py     run_due, publish, recovery (§10)                A.2
+  channels/base.py          adapter protocol and types (§11)                A.1  frozen
+  channels/registry.py      channel name → adapter                          A.1  frozen
+  channels/fake.py          recording fake channel                          A.2
+  channels/landing.py                                                       A.3
+  channels/email.py                                                         A.4
+  channels/x.py                                                             A.5
+  channels/instagram.py                                                     A.6
+  hosting/store.py, landing.py, poster.py, expiry.py   (§12)                A.3
+  connections/crypto.py, service.py   (§13)                                 A.4
+  connections/oauth.py      shared OAuth helpers, token refresh             A.5
+  metrics/service.py        sales intake, metric collection (§14.1)         A.7
+  agent/model.py, tools.py, prompt.py, runner.py, triggers.py  (§14)        A.7
+  proposals/service.py      create, accept, reject, expire (§14.4)          A.7
+evals/                      agent eval scenarios and runner (§14.5)         A.7
+tests/unit/, tests/integration/, tests/invariants/, tests/fakes/            each phase adds its own files
+```
+
+### 3.1 Stubs and pre-wiring
+
+A.1 wires everything once so that no later phase edits a shared file:
+
+- **Service stubs.** Each later-phase function exists with its final typed signature, a
+  `# Phase A.N stub — owner implements` comment, and a body of `raise NotImplementedError("Phase A.N")`.
+- **Routes.** `api/app.py` registers every router. A later phase's route file exists and calls
+  its service stubs; an error handler turns `NotImplementedError` into `501`.
+- **Worker.** `PERIODIC_TASKS` lists every task (§10.4). The loop skips a task that raises
+  `NotImplementedError`.
+- **Channel registry.** All four channels plus `fake` are registered. `fake` is only
+  selectable when `Settings.environment` is not `production`.
+
+**Frozen** files are changed only by A.1. During the one parallel step (A.3 with A.4) nothing
+frozen may change. A later *sequential* phase that truly needs a schema change adds a new
+Alembic migration and updates this document in the same PR.
+
+### 3.2 Import rules
+
+- `agent/` imports only `agent/`, `metrics/` read functions, `proposals/` (`create` only),
+  `promokit/`, `schemas/`, `db/`, `config`, `clock`. It never imports `approvals/`,
+  `scheduler/`, `publisher/` or `channels/`. A test enforces this (EV-11).
+- `channels/*` never import `approvals/`, `scheduler/` or `publisher/`.
+- Only `publisher/pipeline.py` calls `ChannelAdapter.publish`.
+
+---
+
+## 4. Data model
+
+All tables have a UUID primary key `id` and timestamps stored as `timestamptz` (UTC). "enc"
+columns hold `MultiFernet` ciphertext.
+
+| Table | Key columns | Purpose |
+|---|---|---|
+| `organisations` | name, host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3 |
+| `api_keys` | organisation_id, key_hash, label, revoked_at | API auth; only the hash is stored |
+| `events` | organisation_id, host_event_ref (unique per org), payload (jsonb), status (`active`, `sold_out`, `cancelled`), facts_version (int) | D4 |
+| `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by | FR-1 |
+| `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
+| `content_versions` | item_id, version_no, content (jsonb), content_hash, source (`generated`, `edited`, `regenerated`, `proposal`, `derived`), created_by | FR-2; immutable |
+| `blobs` | sha256 (unique), content_type, data (bytea) | poster images, stored by content hash |
+| `approvals` | item_id, version_id, content_hash, approved_by, approved_at, voided_at, void_reason | FR-3 |
+| `publish_attempts` | item_id, version_id, attempt_no, idempotency_key, checkpoint (jsonb), started_at, finished_at, outcome, error | FR-5, EV-6 |
+| `hosted_assets` | campaign_id, item_id, kind (`landing`, `poster_png`, `poster_jpeg`, `ended_page`, `cancelled_page`), key, public_url, sha256, expires_at, removed_at | FR-8, FR-9 |
+| `connections` | organisation_id, channel (`email`, `x`, `instagram`; unique per org), status (`connected`, `expired`, `revoked`), credentials_enc, scopes, account_ref, settings (jsonb), expires_at | FR-7 |
+| `oauth_states` | state, organisation_id, channel, verifier_enc, expires_at | OAuth round trip |
+| `webhook_outbox` | organisation_id, event_type, payload (jsonb), status (`pending`, `delivered`, `failed`), attempts, next_attempt_at | FR-13 |
+| `webhook_receipts` | organisation_id, delivery_id (unique per org), received_at | inbound de-duplication |
+| `audit_log` | organisation_id, campaign_id, item_id, action, actor_type (`staff`, `host`, `system`, `agent`), actor_ref, detail (jsonb), at | FR-14 |
+| `sales_snapshots` | event_id, tickets_sold, capacity, as_of | FR-15 |
+| `metric_samples` | item_id, source, metrics (jsonb of aggregate integers), collected_at | FR-15 |
+| `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, error | FR-16, NFR-8 |
+| `proposals` | campaign_id, agent_run_id, kind (`new_post`, `reschedule`, `rewrite`, `pause`), status (`open`, `accepted`, `rejected`, `expired`), target_item_id, replaces_item_id, platform, proposed_content (jsonb), proposed_content_hash, proposed_scheduled_at, rationale, evidence (jsonb), base_version_id, base_scheduled_at, facts_version, event_status, decided_by, decided_at, reject_reason, expire_reason | FR-17, FR-18 |
+
+No table has a column for a recipient's name, address or any other personal data (D5, EV-10).
+
+---
+
+## 5. Content, hashing and approval
+
+**Item content** is a JSON object whose shape depends on the item:
+
+| Item | Content fields |
+|---|---|
+| social, X | `text` |
+| social, Instagram | `text`, `poster_sha256` |
+| email | `subject`, `body_html` |
+| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version` |
+| poster (asset, not publishable) | `sha256`, `content_type`, `template_id` |
+
+- **Hash.** `content_hash = sha256(canonical_json(content))`, where canonical JSON is UTF-8,
+  keys sorted, no insignificant whitespace, strings NFC-normalised.
+- **Poster.** promo-kit returns a poster URL. promo-tor downloads the image at campaign
+  creation and stores the bytes in `blobs`. Items that show the poster carry its `sha256`, so
+  their hash covers the image. A new poster version creates a `derived` version of each
+  unpublished dependent item, which voids that item's approval (EV-3).
+- **Approval.** The approve call must carry the `content_hash` the approver saw. It is rejected
+  with `409` if that is not the item's current hash. An approval is **valid** when it is not
+  voided and its hash equals the current version's hash.
+- **Edits.** Any new version of an unpublished item voids its approval and returns it to
+  `draft`. A published item's content cannot be changed (`409`).
+- **Fact dependency.** The tracked facts are `title`, `eventDate`, `venue`, `price`. Every item
+  defaults to depending on all four (`depends_on`). §19 lists this as a choice to confirm.
+
+**Channel mappings.** EV-2 is checked on the content the pipeline hands to the adapter. An
+adapter may apply only these fixed, deterministic mappings to it: rendering the landing
+template; replacing promo-kit's `{{unsubscribe}}` placeholder with the provider's merge tag;
+converting the poster to JPEG.
+
+---
+
+## 6. Item lifecycle
+
+```
+draft ──approve──▶ approved ──slot set──▶ scheduled ──due──▶ publishing ──▶ published
+  ▲                   │                      │                    └──────▶ failed
+  └──── edit ─────────┴──────────────────────┘
+needs_reapproval ◀── fact change (any unpublished item)        cancelled ◀── cancel (any unpublished item)
+paused ◀── pause / sold-out (approved or scheduled) ──resume──▶ the status it was paused from
+```
+
+- `scheduled` means a valid approval **and** a slot. Approving an item that already has a slot
+  moves it straight to `scheduled`.
+- If an item is approved after its slot has passed: an `on_approval` slot is set to now;
+  any other slot leaves the item `approved` until staff set a new one. Nothing is published
+  late because of a late approval.
+- `failed` carries a `failure_code`: `missed_slot`, `connection_expired`, `connection_missing`,
+  `constraint_violation`, `channel_error`, `approval_invalid`.
+- The `poster` asset row is never approved or published; its status stays `draft`.
+
+---
+
+## 7. Public API
+
+Base path `/v1`. JSON only. Request models forbid unknown fields.
+
+**Auth.** `Authorization: Bearer <api key>` identifies the organisation. Mutating calls made on
+behalf of staff carry `X-Actor: <host's user reference>`, stored only as the audit actor (NFR-4).
+
+**Errors.** `{ "error": "<code>", "details": ... }` with: `400` validation (never `422`),
+`401` bad or missing key or signature, `404` not found in this organisation, `409` state or
+hash conflict, `501` not yet implemented, `502` promo-kit unreachable.
+
+| Method and path | Purpose | Phase |
+|---|---|---|
+| `POST /campaigns` | create a campaign from an event (FR-1) | A.1 |
+| `GET /campaigns`, `GET /campaigns/{id}` | list (filter `host_event_ref`), read with items | A.1 |
+| `GET /items/{id}`, `GET /items/{id}/versions` | read an item, its versions | A.1 |
+| `PUT /items/{id}/content` | edit: new version (FR-2) | A.1 |
+| `POST /campaigns/{id}/assets/{asset}/regenerate` | regenerate `social`, `email`, `landing` or `poster`; body `tweak_hint`, optional `item_ids` (FR-2) | A.1 |
+| `POST /items/{id}/approve` | approve; body `content_hash` (FR-3) | A.1 |
+| `POST /events/{host_event_ref}/changes` | signed host webhook (FR-6, §8.1) | A.1 |
+| `GET /audit` | query the audit trail (FR-14) | A.1 |
+| `GET /healthz`, `GET /metrics` | liveness, Prometheus | A.1 |
+| `PUT /items/{id}/schedule` | set or override a slot; `publish_now` flag (FR-4) | A.2 |
+| `POST /items/{id}/pause`, `/resume`, `/cancel` | hold, release or cancel one item | A.2 |
+| `POST /events/{host_event_ref}/cancel-pending`, `POST /organisation/cancel-pending` | kill switch (FR-12) | A.2 |
+| `GET /connections`, `DELETE /connections/{channel}` | list, disconnect (FR-7) | A.4 |
+| `PUT /connections/email` | connect Resend with an API key and from-address | A.4 |
+| `POST /connections/{channel}/oauth/start`, `GET /connections/{channel}/oauth/callback` | OAuth for `x`, `instagram` | A.5, A.6 |
+| `POST /events/{host_event_ref}/sales` | signed host webhook: sales pace (FR-15) | A.7 |
+| `GET /campaigns/{id}/proposals`, `GET /proposals/{id}` | list, read proposals (FR-17) | A.7 |
+| `POST /proposals/{id}/accept`, `/reject` | review a proposal (FR-18) | A.7 |
+
+The event object is promo-kit's (`title`, `description`, `imageUrl`, `category`, `eventDate`,
+`venue`, `price`) plus `host_event_ref`. `eventDate` must carry a UTC offset; a naive
+date-time is a `400`. Every date-time in a request or response is ISO 8601 with an offset.
+
+---
+
+## 8. Host webhooks
+
+**Signing (both directions).** Header `X-Promotor-Signature: t=<unix seconds>,v1=<hex>`, where
+`v1 = HMAC-SHA256(secret, "<t>.<raw body>")`. A signature older than 5 minutes is rejected.
+
+### 8.1 Inbound
+
+`POST /events/{host_event_ref}/changes` with `delivery_id`, `type` and, for `updated`, the new
+`event`. A repeated `delivery_id` is acknowledged and ignored.
+
+- `updated` — store the new payload. If any tracked fact changed: bump `facts_version`, void
+  the approval of every unpublished item whose `depends_on` includes a changed fact, and set it
+  to `needs_reapproval`. If `eventDate` changed, recompute `default` slots (§10.1).
+- `cancelled` — event and campaign become `cancelled`; every unpublished item becomes
+  `cancelled`. A published landing page is replaced with a "cancelled" page (A.3).
+- `sold_out` — event becomes `sold_out`; every `approved` or `scheduled` item becomes `paused`.
+
+Published items are never changed. When an inbound change affects an event that has published
+items, the host is told which (FR-6).
+
+### 8.2 Outbound
+
+Events are written to `webhook_outbox` in the same transaction as the change that caused them,
+and delivered by the worker with exponential back-off. Types: `item.published`, `item.failed`,
+`item.needs_reapproval`, `items.paused`, `published_items.affected`, `proposal.created`,
+`proposal.expired`. Payloads carry IDs, statuses and URLs only.
+
+---
+
+## 9. promo-kit client
+
+promo-kit's contract is in its own `docs/promo-kit-architecture.md` §5.
+
+- `generate(event, options)` → `POST /promokit`. `regenerate(asset, event, tweak_hint)` →
+  `POST /promokit/regenerate`.
+- A per-asset `status: "error"` becomes `asset_status = error` on the items of that asset; the
+  campaign is still created (FR-1). An errored asset has no content version until it is
+  regenerated or edited.
+- Each `(variant, platform)` pair in the social asset becomes one `social` item. promo-kit's
+  variant names are used as-is: `announce`, `mid`, `lastcall`.
+- An unreachable promo-kit is a `502` to the caller; nothing is stored.
+
+---
+
+## 10. Scheduling and the publish pipeline
+
+### 10.1 Slots (A.2)
+
+Default slots are computed when the campaign is created, from `Settings`:
+
+| Item | Default | `slot_source` |
+|---|---|---|
+| social `announce` | on approval | `on_approval` |
+| social `mid` | halfway between campaign creation and `eventDate` | `default` |
+| social `lastcall` | `eventDate` minus 48h | `default` |
+| landing | on approval | `on_approval` |
+| email | none; staff set a time or publish now | `none` |
+
+Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`, `mid` and
+`lastcall` get no slot. A staff override sets `slot_source = override` and survives an
+`eventDate` change.
+
+### 10.2 Publishing (A.2)
+
+`publisher.pipeline.run_due(now)`:
+
+1. **Claim.** Select items with status `scheduled` and `scheduled_at <= now`, using
+   `FOR UPDATE SKIP LOCKED`.
+2. **Gate.** If `now - scheduled_at` exceeds the grace window → `failed` (`missed_slot`). If
+   the approval is not valid → `failed` (`approval_invalid`). Re-check that the event is
+   `active` and the campaign is not cancelled.
+3. **Mark.** Set `publishing`, insert a `publish_attempts` row with
+   `idempotency_key = "<item id>:<version id>"`, commit.
+4. **Send.** Recompute the content hash, confirm it equals the approval's hash, and call
+   `adapter.publish`.
+5. **Record.** Success → `published` with ref and URL. `PermanentError` → `failed`.
+   `TransientError` → back to `scheduled` for the next tick, until the grace window ends.
+
+### 10.3 Recovery (EV-6)
+
+An item left in `publishing` longer than `Settings.publishing_timeout_seconds` (a crash or
+timeout between steps 4 and 5) is not re-sent blindly. The pipeline calls `adapter.reconcile`
+with the same idempotency key and checkpoint. If the channel already has the post, it is
+recorded as `published`; only if it does not is `publish` called again.
+
+### 10.4 Worker
+
+`worker.py` calls each entry of `PERIODIC_TASKS` with the clock's `now` every
+`Settings.worker_tick_seconds`. A task that raises is logged and does not stop the others
+(EV-14). The agent task additionally runs with its own time limit.
+
+| Task | Owner |
+|---|---|
+| `webhooks.outbound.deliver_due` | A.1 |
+| `publisher.pipeline.run_due` | A.2 |
+| `hosting.expiry.expire_due` | A.3 |
+| `connections.oauth.refresh_due` | A.5 |
+| `metrics.service.collect_due` | A.7 |
+| `proposals.service.expire_stale` | A.7 |
+| `agent.triggers.run_due` | A.7 |
+
+---
+
+## 11. Channel adapters
+
+`channels/base.py` (frozen):
+
+```python
+class ChannelAdapter(Protocol):
+    channel: ChannelName
+
+    def validate(self, content: ItemContent) -> list[ConstraintViolation]: ...
+    async def publish(self, request: PublishRequest, checkpoint: Checkpoint) -> PublishResult: ...
+    async def reconcile(self, request: PublishRequest, checkpoint: Checkpoint) -> PublishResult | None: ...
+    async def fetch_metrics(self, published: PublishedRef) -> MetricSample | None: ...
+```
+
+- `PublishRequest` carries the item, its content, the idempotency key and the organisation.
+  `Checkpoint` reads and writes the attempt's `checkpoint` JSON so a multi-step publish can
+  resume. `PublishResult` is a ref and a URL. Failures are `TransientError` or `PermanentError`
+  (with a `failure_code`).
+- `validate` is called at approval (a violation is a `409`, so nothing unpublishable is
+  approved) and again before publishing (EV-8).
+- `fetch_metrics` returns aggregate integers only, or `None` if the channel has none.
+- A new channel is a new module and a registry entry; nothing else changes (requirements §3).
+
+| Channel | Publish | Constraints checked | Reconcile | Metrics |
+|---|---|---|---|---|
+| `fake` (A.2) | records every call in memory; can be told to fail, time out, or succeed without returning | configurable | by idempotency key | scripted |
+| `landing` (A.3) | upload poster, render HTML, upload page (§12) | sanitised HTML, JSON-LD present | object exists with the expected hash | none |
+| `email` (A.4) | Resend: create a broadcast for the audience ID, then send it | subject and body present, unsubscribe placeholder present | broadcast ID in the checkpoint; read its status | aggregate only (see §19) |
+| `x` (A.5) | `POST /2/tweets`, OAuth 2.0 user context | ≤ 280 weighted characters | search the account's recent posts for the text | public metrics |
+| `instagram` (A.6) | create a media container from the public JPEG URL, then publish it | caption ≤ 2,200 characters, ≤ 30 hashtags, JPEG, aspect ratio 4:5 to 1.91:1 | container ID in the checkpoint; read its status | media insights |
+
+---
+
+## 12. Hosting (A.3)
+
+- **`AssetStore` protocol** — `put(key, data, content_type)`, `delete(key)`, `exists(key)`,
+  `public_url(key)`. `R2AssetStore` uses the S3 API; tests use an in-memory store.
+- **Keys.** Posters `posters/<sha256>.png` and `.jpg`. Landing pages
+  `events/<slug>-<short id>/index.html`. Public URL = `Settings.asset_public_base_url` + key.
+- **Landing page.** A versioned Jinja2 template renders `meta_title`, `meta_description`, the
+  sanitised `body_html`, the poster and the `Event` JSON-LD. `template_version` is part of the
+  content, so the approved hash fixes the output.
+- **Poster.** The PNG is uploaded as-is. `ensure_public_jpeg(sha256)` produces the JPEG
+  derivative at a fixed quality and returns its URL (used by Instagram).
+- **Expiry.** `expire_due` replaces a landing page with an "event has ended" page
+  `Settings.landing_expiry_days` after `eventDate` (or removes it, per
+  `Settings.landing_expiry_action`). A cancelled event's page is replaced with a "cancelled"
+  page immediately.
+
+---
+
+## 13. Connections and credentials
+
+- One connection per organisation per channel. Credentials are encrypted with `MultiFernet`
+  using `Settings.credentials_encryption_keys`, so keys can be rotated.
+- **Email (A.4):** a Resend API key and a verified from-address, set through the API.
+- **X (A.5):** OAuth 2.0 with PKCE; scopes `tweet.read tweet.write users.read offline.access`.
+- **Instagram (A.6):** Instagram Login for a Business or Creator account; scopes for basic
+  access, content publishing and insights. Long-lived tokens are refreshed before expiry.
+- `refresh_due` refreshes tokens near expiry. A refresh that fails marks the connection
+  `expired`; items due on that channel then fail with `connection_expired` (FR-7).
+- No response model has a credential field. `observability.py` redacts known secret values and
+  credential-shaped keys from every log record (EV-9).
+
+Exact scope names and endpoints must be checked against each platform's current documentation
+when the adapter is built (requirements §9).
+
+---
+
+## 14. Campaign agent (A.7)
+
+### 14.1 Metrics
+
+- **Sales.** `POST /events/{host_event_ref}/sales` with `tickets_sold`, `capacity`, `as_of`
+  → a `sales_snapshots` row.
+- **Channels.** `collect_due` calls `fetch_metrics` for each published item every
+  `Settings.metrics_refresh_seconds`, for `Settings.metrics_window_days` after publishing.
+- Stored metrics are aggregate integers. A payload with any other shape is rejected (EV-10).
+
+### 14.2 Triggers
+
+A trigger is an `agent_runs` row with status `pending` and a `not_before` time. At most one
+pending run per campaign and trigger type exists at a time.
+
+| Trigger | When |
+|---|---|
+| `scheduled` | every `Settings.agent_run_interval_seconds` per active campaign |
+| `post_published` | `Settings.agent_post_review_delay_seconds` after an item is published |
+| `sales_milestone` | a sales snapshot crosses a threshold in `Settings.agent_sales_milestones` |
+| `sold_out` | the event becomes `sold_out` |
+| `publish_failed` | an item fails |
+
+### 14.3 A run
+
+`agent.runner.run(agent_run)` drives a bounded tool-use loop against the `AgentModel` protocol:
+
+- **Read tools:** `get_campaign`, `get_schedule`, `get_metrics`, `get_sales_pace`,
+  `get_proposal_history` (including rejection reasons for the organisation).
+- **Write tools:** `regenerate_content(asset, tweak_hint)` — calls promo-kit and returns
+  candidate content without saving it; `create_proposal(...)`.
+- There are no other tools. The dispatcher is the agent's entire capability surface (EV-11).
+- **Bounds (NFR-8):** a maximum number of turns, a token budget and a wall-clock limit, all
+  from `Settings`. Exceeding one ends the run with status `timeout` or `budget`. Any exception
+  ends it with `error`. None of these affects the publish pipeline (EV-14).
+- `AnthropicAgentModel` is the production implementation; the model name is
+  `Settings.agent_model`. Tests use a scripted fake.
+
+### 14.4 Proposals
+
+- **Create.** Records the kind, target, proposed content and hash, proposed slot, rationale,
+  evidence, and a snapshot of what it was based on: `base_version_id`, `base_scheduled_at`,
+  `facts_version`, `event_status`. Refused if the campaign already has
+  `Settings.agent_max_open_proposals` open, or if the target is published.
+- **Fresh** means: status `open`; the proposed slot has not passed; the target's current
+  version and slot equal the snapshot; the event's `facts_version` and `status` equal the
+  snapshot; the event is not `cancelled`; the target is not `cancelled`.
+- **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`.
+- **Accept.** In one transaction: re-check freshness (`409` if stale, EV-13); then
+  - `new_post` → create the item and version, approve it, schedule it;
+  - `rewrite` → add the version to the target, approve it;
+  - `reschedule` → set the target's slot; `pause` → pause the target.
+  The body may carry edited `content`; it must carry the `content_hash` of what is being
+  accepted. The approval is recorded for the acting user against that hash (EV-12).
+- **Reject.** Stores an optional reason, which later runs for the organisation can read.
+- **Sold-out (FR-19).** The `sold_out` trigger asks for a replacement for each paused
+  `lastcall` item: a `new_post` proposal with `replaces_item_id` set. Accepting it cancels the
+  paused original.
+
+### 14.5 Evals
+
+`evals/scenarios/` holds campaign scenarios (state, metrics, sales pace, history) with the
+expected outcome: which proposal kinds are acceptable, or that none should be raised.
+`make evals MODELS=<comma-separated model names>` runs every scenario against each model
+through the real `AnthropicAgentModel` with promo-kit faked, and reports per model: relevance,
+timeliness and restraint scores, token cost and latency. `make evals` is not part of
+`make check` and needs `ANTHROPIC_API_KEY`.
+
+---
+
+## 15. Configuration
+
+`Settings` fields, all from the environment (prefix `PROMOTOR_`), with defaults where shown:
+
+- **Core:** `environment` (`development`), `database_url`, `database_url_direct` (migrations),
+  `credentials_encryption_keys`, `worker_tick_seconds` (30).
+- **promo-kit:** `promokit_base_url`, `promokit_api_key`, `promokit_timeout_seconds` (120).
+- **Channels:** `enabled_channels` (`landing,email,x,instagram`).
+- **Schedule:** `mid_cycle_fraction` (0.5), `last_call_offset_seconds` (172800),
+  `publish_grace_seconds` (7200), `publishing_timeout_seconds` (300).
+- **Hosting:** `asset_store_endpoint`, `asset_store_bucket`, `asset_store_access_key`,
+  `asset_store_secret_key`, `asset_public_base_url`, `landing_expiry_days` (30),
+  `landing_expiry_action` (`replace`).
+- **X / Instagram:** `x_client_id`, `x_client_secret`, `instagram_app_id`,
+  `instagram_app_secret`, `oauth_redirect_base_url`.
+- **Webhooks:** `webhook_max_attempts` (8), `webhook_signature_tolerance_seconds` (300).
+- **Agent:** `agent_enabled` (false), `agent_model` (`claude-opus-5-5`), `anthropic_api_key`,
+  `agent_run_interval_seconds` (86400), `agent_post_review_delay_seconds` (86400),
+  `agent_sales_milestones` (`0.5,0.75,0.9`), `agent_max_open_proposals` (3),
+  `agent_max_turns` (12), `agent_token_budget` (200000), `agent_run_timeout_seconds` (300),
+  `metrics_refresh_seconds` (21600), `metrics_window_days` (14).
+
+---
+
+## 16. Observability
+
+Structured JSON logs with a correlation ID per request and per worker task. Prometheus metrics
+(NFR-5): items scheduled, published and failed per channel; publish latency against the
+scheduled time; token refresh failures; webhook deliveries; agent runs by outcome; proposals by
+outcome; agent tokens used.
+
+---
+
+## 17. Testing
+
+- **Clock.** Everything takes a `Clock`. Tests use `tests/fakes/clock.py`.
+- **Database.** Integration and invariant tests run against the Compose Postgres, each test in
+  a clean schema. Unit tests need no database.
+- **Fakes** in `tests/fakes/`: promo-kit, the recording channel, the asset store, the agent
+  model, the host webhook receiver. Real adapters are tested with `httpx.MockTransport` against
+  recorded platform responses.
+- **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For EV-8
+  and EV-9, each channel adds its own module, `test_ev08_<channel>.py`, so parallel phases do
+  not edit the same file.
+
+| Invariant | First added in |
+|---|---|
+| EV-3, EV-4, EV-9, EV-10 | A.1 |
+| EV-1, EV-2, EV-5, EV-6, EV-7 | A.2 |
+| EV-8 | A.3 to A.6, one module per channel |
+| EV-11, EV-12, EV-13, EV-14 | A.7 |
+
+---
+
+## 18. Deployment
+
+One image; `api` runs uvicorn, `worker` runs `python -m promotor.worker`. Migrations run as a
+release step against `database_url_direct`. One worker instance is enough at this volume;
+`SKIP LOCKED` keeps a second one safe. Neon's compute may be suspended when idle, so the first
+query after a pause can be slow: connections are opened with a retry.
+
+---
+
+## 19. Choices made here, to confirm
+
+These go beyond what the requirements state. Each is built as described unless changed.
+
+1. **Fact dependency is coarse.** Every item depends on all four tracked facts, so any change
+   to title, date, venue or price sends every unpublished item back for re-approval (§5).
+2. **X posts are text only.** The poster is used on Instagram and the landing page, not on X.
+3. **Email has no default slot.** Staff choose a time or publish now (§10.1).
+4. **A late approval never publishes late**, except for items whose slot is "on approval" (§6).
+5. **The approve and accept calls must carry the content hash** the user saw (§5, §14.4).
+6. **Paused items are resumed through the API** (`/items/{id}/resume`); requirements FR-5 says
+   only that staff resume or cancel them.
+7. **Resend aggregate stats.** If Resend only exposes per-recipient events, email metrics are
+   not collected at all, because storing them would break D5 (§11).
+8. **Validation errors are `400`,** matching promo-kit and `.claude/rules/testing.md`, not
+   FastAPI's default `422`.
+9. **Working defaults** from requirements §10 (items 4, 5, 9, 10, 11) are the `Settings`
+   defaults in §15.
+10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
+    self-service onboarding is Phase B.

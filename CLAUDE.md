@@ -10,13 +10,18 @@ promo-tor owns what promo-kit deliberately does not: storage, content versions, 
 schedule, channel credentials, publishing and cleanup. It calls promo-kit over its HTTP API like
 any other host.
 
-**Status:** requirements only — no code yet. Spec: `docs/promo-tor-requirements.md`.
+**Status:** specified, no code yet. Spec: `docs/promo-tor-requirements.md` (what and why) and
+`docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)
 
 - **Language:** Python.
 - **API:** FastAPI on an ASGI server (uvicorn); Pydantic for validation and response schemas.
-- **Database / scheduler / email provider / asset store / agent LLM:** not yet chosen — requirements §10.
+- **Database / scheduler:** Postgres on Neon; the schedule is in promo-tor's own tables, run by a
+  polling worker (D10).
+- **Email provider:** Resend. **Asset store:** S3-compatible, Cloudflare R2 (D10).
+- **Agent LLM:** Anthropic API, default Claude Opus 5.5; chosen by eval results (D10).
+- Libraries and layout: `docs/promo-tor-architecture.md` §2–§3.
 - **Packaging:** Docker.
 
 ## Design principles

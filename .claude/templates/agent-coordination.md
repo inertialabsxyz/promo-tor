@@ -49,10 +49,9 @@ model/schema, the core algorithms/formulas, the external interfaces (API/contrac
 missing, fix the spec first — the phase files will *reference it by section*, not restate
 it, so gaps propagate.
 
-**promo-tor status:** the requirements do not yet meet this bar. The database, scheduler,
-email provider, asset store and agent model are open (§10), and there is no data model or API
-contract. Resolve these — in the requirements or an architecture doc under `docs/` — before
-decomposing.
+**promo-tor status:** the master spec is two documents — `docs/promo-tor-requirements.md`
+(what and why) and `docs/promo-tor-architecture.md` (stack, package layout, data model, API
+contract). Phase files reference both by section.
 
 ---
 
