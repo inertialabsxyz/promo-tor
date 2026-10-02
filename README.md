@@ -24,10 +24,28 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 
 ## Status
 
-**Specified — no code yet.** The spec is
+**Phase A.1 (foundation) is built; nothing publishes yet.** Campaigns, edits and versions,
+approvals, event-change intake, the audit trail and host webhooks work end to end. The scheduler,
+the publish pipeline, the four channels and the campaign agent are stubs that answer `501` until
+their phase lands. The spec is
 [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
 plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased
 build briefs are in [`prompts/`](prompts/README.md).
+
+## Running it locally
+
+In an activated virtualenv (Python ≥ 3.11), with Docker running:
+
+```bash
+make install            # once
+make db-up && make migrate
+make check              # lint + type-check + tests, including the invariants
+python -m promotor.admin create-org --name "My centre"   # prints an API key, once
+make run                # the API on :8000; `make worker` runs the worker
+```
+
+Settings come from `PROMOTOR_*` environment variables or a `.env` file; `.env.example` lists
+them all.
 
 ## How it fits
 
