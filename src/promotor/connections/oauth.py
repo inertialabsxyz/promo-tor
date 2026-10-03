@@ -3,7 +3,7 @@
 Owner: Phase A.5 (the Instagram provider: Phase A.6).
 
 The round trip, the state and the refresh loop know nothing about a platform: each platform is
-an `OAuthProvider` in `PROVIDERS`. X is the first.
+an `OAuthProvider` in `PROVIDERS`: X and Instagram.
 
 X's OAuth 2.0, as documented at docs.x.com/fundamentals/authentication/oauth-2-0 on 2026-10-03:
 
@@ -16,6 +16,23 @@ X's OAuth 2.0, as documented at docs.x.com/fundamentals/authentication/oauth-2-0
 - An access token is valid for two hours. The `offline.access` scope adds a refresh token.
   (Not on that page: a refresh answers with a new refresh token, and the old one stops working.)
 - `GET https://api.x.com/2/users/me` names the account (`tweet.read`, `users.read`).
+
+Instagram Login for Business and Creator accounts ("Instagram API with Instagram Login"), as
+documented at developers.facebook.com/docs/instagram-platform on 2026-10-03:
+
+- The user grants access at `https://www.instagram.com/oauth/authorize` (`response_type=code`,
+  `client_id`, `redirect_uri`, `scope`, `state`). There is no PKCE.
+- `POST https://api.instagram.com/oauth/access_token`, form-encoded, exchanges the code for a
+  short-lived token (one hour): `client_id`, `client_secret`, `grant_type=authorization_code`,
+  `redirect_uri`, `code`. It answers with `access_token`, `user_id` and `permissions`.
+- `GET https://graph.instagram.com/access_token` (`grant_type=ig_exchange_token`,
+  `client_secret`, `access_token`) exchanges that for a long-lived token, valid for 60 days.
+- `GET https://graph.instagram.com/refresh_access_token` (`grant_type=ig_refresh_token`,
+  `access_token`) gives a new 60-day token. The token must be at least 24 hours old and not
+  expired. There is no refresh token: the long-lived token refreshes itself.
+- `GET https://graph.instagram.com/<version>/me?fields=user_id,username,account_type` names the
+  account. `user_id` is the Instagram professional account ID that the publishing calls use;
+  `account_type` is `Business` or `Media_Creator`.
 
 No token, client secret, authorisation code or PKCE verifier is ever logged, returned or put in
 an error message (EV-9).
@@ -70,6 +87,25 @@ X_ME_URL = "https://api.x.com/2/users/me"
 # Least privilege (NFR-3): publish a post (`tweet.write`), read the account's own posts and
 # their public metrics (`tweet.read`, `users.read`; FR-15), and refresh (`offline.access`).
 X_SCOPES = ("tweet.read", "tweet.write", "users.read", "offline.access")
+
+INSTAGRAM_AUTHORIZE_URL = "https://www.instagram.com/oauth/authorize"
+INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token"
+INSTAGRAM_GRAPH_URL = "https://graph.instagram.com"
+INSTAGRAM_API_VERSION = "v25.0"
+# Least privilege (NFR-3): read the account and its media (`instagram_business_basic`), publish
+# a post (`instagram_business_content_publish`) and read aggregate post insights
+# (`instagram_business_manage_insights`; FR-15). Not messages, not comments.
+INSTAGRAM_SCOPES = (
+    "instagram_business_basic",
+    "instagram_business_content_publish",
+    "instagram_business_manage_insights",
+)
+# The account types the API can publish to. A personal account is refused.
+INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES = frozenset({"Business", "Media_Creator"})
+# Graph API error codes: the access token is not accepted (190, 102); a passing fault or a rate
+# limit (1, 2, 4, 17, 32, 341, 613).
+_GRAPH_TOKEN_REJECTED = frozenset({102, 190})
+_GRAPH_PASSING = frozenset({1, 2, 4, 17, 32, 341, 613})
 
 
 @dataclass(frozen=True)
@@ -248,16 +284,184 @@ def _refusal(response: httpx.Response) -> Exception:
     return GrantRejected(f"answered {answer}")
 
 
+# --- Instagram ---------------------------------------------------------------------------------
+
+
+class InstagramProvider:
+    channel = OAuthChannel.INSTAGRAM
+
+    def is_configured(self, rt: Runtime) -> bool:
+        return bool(rt.settings.instagram_app_id and rt.settings.instagram_app_secret)
+
+    def authorization_url(
+        self, rt: Runtime, *, state: str, redirect_uri: str, verifier: str
+    ) -> str:
+        # Instagram Login has no PKCE: the verifier is not used. The app secret, which never
+        # leaves the server, authenticates the exchange.
+        query = {
+            "response_type": "code",
+            "client_id": rt.settings.instagram_app_id,
+            "redirect_uri": redirect_uri,
+            "scope": ",".join(INSTAGRAM_SCOPES),
+            "state": state,
+        }
+        return f"{INSTAGRAM_AUTHORIZE_URL}?{urlencode(query)}"
+
+    async def exchange(
+        self, rt: Runtime, *, code: str, redirect_uri: str, verifier: str
+    ) -> TokenSet:
+        secret = self._secret(rt)
+        response = await _send(
+            rt,
+            "POST",
+            INSTAGRAM_TOKEN_URL,
+            data={
+                "client_id": rt.settings.instagram_app_id or "",
+                "client_secret": secret,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect_uri,
+                # Instagram ends its redirect with `#_`, which is not part of the code.
+                "code": code.removesuffix("#_"),
+            },
+        )
+        granted = _first(_json(response))
+        short_lived = granted.get("access_token")
+        # Before anything can log it: the token is masked from here on (EV-9).
+        if isinstance(short_lived, str):
+            register_secret(short_lived)
+        if not response.is_success:
+            raise _instagram_refusal(response)
+        if not isinstance(short_lived, str) or not short_lived:
+            raise ProviderUnavailable("instagram answered without an access token")
+        tokens = await self._long_lived(
+            rt,
+            "/access_token",
+            {
+                "grant_type": "ig_exchange_token",
+                "client_secret": secret,
+                "access_token": short_lived,
+            },
+        )
+        permissions = granted.get("permissions")
+        if isinstance(permissions, str):
+            permissions = permissions.split(",")
+        scopes = [scope.strip() for scope in permissions or [] if isinstance(scope, str)]
+        return TokenSet(
+            credentials=tokens.credentials,
+            scopes=[scope for scope in scopes if scope],
+            expires_at=tokens.expires_at,
+        )
+
+    async def refresh(self, rt: Runtime, credentials: Mapping[str, Any]) -> TokenSet:
+        access_token = credentials.get("access_token")
+        if not access_token:
+            raise GrantRejected("the connection has no access token")
+        # A long-lived token refreshes itself; Instagram refuses one that has expired.
+        return await self._long_lived(
+            rt,
+            "/refresh_access_token",
+            {"grant_type": "ig_refresh_token", "access_token": access_token},
+        )
+
+    async def account(self, rt: Runtime, tokens: TokenSet) -> Account:
+        response = await _send(
+            rt,
+            "GET",
+            f"{INSTAGRAM_GRAPH_URL}/{INSTAGRAM_API_VERSION}/me",
+            params={"fields": "user_id,username,account_type"},
+            headers={"Authorization": f"Bearer {tokens.credentials['access_token']}"},
+        )
+        if not response.is_success:
+            raise _instagram_refusal(response)
+        data = _first(_json(response))
+        user_id, username = data.get("user_id"), data.get("username")
+        account_type = data.get("account_type")
+        if isinstance(user_id, int) and not isinstance(user_id, bool):
+            user_id = str(user_id)
+        if not isinstance(user_id, str) or not user_id.isdigit() or not isinstance(username, str):
+            raise ProviderUnavailable("instagram did not name the account")
+        if account_type not in INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES:
+            # The API publishes to Business and Creator accounts only (requirements §9).
+            log.warning("instagram_account_not_professional")
+            raise ValidationFailed(
+                "instagram_account_not_professional",
+                {
+                    "channel": self.channel.value,
+                    "message": (
+                        "connect an Instagram Business or Creator account; "
+                        "a personal account cannot be published to"
+                    ),
+                },
+            )
+        return Account(
+            ref=user_id,
+            settings={"user_id": user_id, "username": username, "account_type": account_type},
+        )
+
+    def _secret(self, rt: Runtime) -> str:
+        secret = rt.settings.instagram_app_secret
+        return secret.get_secret_value() if secret is not None else ""
+
+    async def _long_lived(self, rt: Runtime, path: str, params: dict[str, str]) -> TokenSet:
+        response = await _send(rt, "GET", INSTAGRAM_GRAPH_URL + path, params=params)
+        body = _json(response)
+        access_token = body.get("access_token")
+        # Before anything can log it: the token is masked from here on (EV-9).
+        if isinstance(access_token, str):
+            register_secret(access_token)
+        if not response.is_success:
+            raise _instagram_refusal(response)
+        if not isinstance(access_token, str) or not access_token:
+            raise ProviderUnavailable("instagram answered without an access token")
+        expires_in = body.get("expires_in")
+        return TokenSet(
+            credentials={"access_token": access_token},
+            scopes=[],
+            expires_at=(
+                rt.clock.now() + timedelta(seconds=expires_in)
+                if isinstance(expires_in, int) and not isinstance(expires_in, bool)
+                else None
+            ),
+        )
+
+
+def _first(body: dict[str, Any]) -> dict[str, Any]:
+    """Instagram's documentation shows some answers inside a one-element `data` list, and the
+    API also gives them without it: both are read."""
+    data = body.get("data")
+    if isinstance(data, list) and data and isinstance(data[0], dict):
+        return data[0]
+    return body
+
+
+def _instagram_refusal(response: httpx.Response) -> Exception:
+    """Why an Instagram call failed. Only the status, the error's type and its code are kept:
+    the message could repeat what was sent."""
+    body = _json(response)
+    nested = body.get("error")
+    # The Graph API nests its error; the token endpoint of `api.instagram.com` does not.
+    error: dict[str, Any] = nested if isinstance(nested, dict) else body
+    kind = error.get("type") or error.get("error_type")
+    code = error.get("code")
+    answer = " ".join(
+        str(part) for part in (response.status_code, kind, code) if isinstance(part, str | int)
+    )
+    if code in _GRAPH_TOKEN_REJECTED:
+        return GrantRejected(f"answered {answer}")
+    passing = code in _GRAPH_PASSING or error.get("is_transient") is True
+    if passing or response.status_code == 429 or response.status_code >= 500:
+        return ProviderUnavailable(f"answered {answer}")
+    return GrantRejected(f"answered {answer}")
+
+
 PROVIDERS: dict[OAuthChannel, OAuthProvider] = {
     OAuthChannel.X: XProvider(),
+    OAuthChannel.INSTAGRAM: InstagramProvider(),
 }
 
 
 def _provider(channel: OAuthChannel) -> OAuthProvider:
-    provider = PROVIDERS.get(channel)
-    if provider is None:
-        raise NotImplementedError("Phase A.6")  # Phase A.6 stub — owner implements
-    return provider
+    return PROVIDERS[channel]
 
 
 # --- The round trip ----------------------------------------------------------------------------
