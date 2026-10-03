@@ -67,11 +67,11 @@ def test_weighted_length_follows_xs_rules(text: str, length: int) -> None:
     [
         # X turns a bare domain into a 23-character link only if its ending is a real one. The
         # adapter has no list of endings, so a bare domain counts as a link if that is more.
-        ("centre.ie", 23),
-        ("see centre.ie/jazz now", 31),
+        ("centre.example", 23),
+        ("see centre.example/jazz now", 31),
         ("a-very-long-subdomain-name.of-the.centre.example", 48),
         # Not domains: an email address, a time, an abbreviation.
-        ("news@centre.ie", 14),
+        ("news@centre.example", 19),
         ("19.30", 5),
         ("e.g. this", 9),
     ],
@@ -165,10 +165,10 @@ def test_the_recorded_post_matches_the_text_that_made_it() -> None:
         # A link X expanded differently from what was written (a bare domain gains a scheme):
         # the texts around the links are compared.
         (
-            "Book at centre.ie/jazz today",
+            "Book at centre.example/jazz today",
             _post(
                 "Book at https://t.co/abc123 today",
-                [{"url": "https://t.co/abc123", "expanded_url": "http://centre.ie/jazz"}],
+                [{"url": "https://t.co/abc123", "expanded_url": "http://centre.example/jazz"}],
             ),
         ),
         # No entities were returned.
