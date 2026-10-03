@@ -1,0 +1,60 @@
+{
+  "data": [
+    {
+      "name": "views",
+      "period": "lifetime",
+      "values": [{"value": 1840}],
+      "title": "Views",
+      "description": "The number of times your post was seen.",
+      "id": "17920238422030506/insights/views/lifetime"
+    },
+    {
+      "name": "reach",
+      "period": "lifetime",
+      "values": [{"value": 1203}],
+      "title": "Accounts reached",
+      "description": "The number of unique accounts that have seen this post at least once.",
+      "id": "17920238422030506/insights/reach/lifetime"
+    },
+    {
+      "name": "likes",
+      "period": "lifetime",
+      "values": [{"value": 150}],
+      "title": "Likes",
+      "description": "The number of likes on your post.",
+      "id": "17920238422030506/insights/likes/lifetime"
+    },
+    {
+      "name": "comments",
+      "period": "lifetime",
+      "values": [{"value": 12}],
+      "title": "Comments",
+      "description": "The number of comments on your post.",
+      "id": "17920238422030506/insights/comments/lifetime"
+    },
+    {
+      "name": "shares",
+      "period": "lifetime",
+      "values": [{"value": 9}],
+      "title": "Shares",
+      "description": "The number of shares of your post.",
+      "id": "17920238422030506/insights/shares/lifetime"
+    },
+    {
+      "name": "saved",
+      "period": "lifetime",
+      "values": [{"value": 21}],
+      "title": "Saved",
+      "description": "The number of saves of your post.",
+      "id": "17920238422030506/insights/saved/lifetime"
+    },
+    {
+      "name": "total_interactions",
+      "period": "lifetime",
+      "values": [{"value": 192}],
+      "title": "Post interactions",
+      "description": "The number of likes, saves, comments and shares on your post.",
+      "id": "17920238422030506/insights/total_interactions/lifetime"
+    }
+  ]
+}

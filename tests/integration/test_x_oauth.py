@@ -157,14 +157,6 @@ async def test_start_is_refused_when_x_is_not_configured(
     assert await _states(rt) == 0
 
 
-async def test_instagram_is_still_a_stub(client: httpx.AsyncClient, org: Org) -> None:
-    start = await start_oauth(client, org, "instagram")
-    back = await callback(client, "state", "code", "instagram")
-    for response in (start, back):
-        assert response.status_code == 501
-        assert response.json() == {"error": "not_implemented", "details": "Phase A.6"}
-
-
 async def test_email_has_no_oauth_flow(client: httpx.AsyncClient, org: Org) -> None:
     assert (await start_oauth(client, org, "email")).status_code == 400
 
