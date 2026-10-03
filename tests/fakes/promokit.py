@@ -3,6 +3,10 @@
 It answers `POST /promokit` and `POST /promokit/regenerate` with the shapes in promo-kit's
 architecture §5, records every request, and can be told to fail one asset, reject the event, or
 be unreachable.
+
+It also refuses what promo-kit refuses: a request without a valid key is a `401`, and one outside
+the published request contract (§5, and the input bounds of its §10) is the structured `400`. So
+a client that drifts from the contract fails here, not first against the real service.
 """
 
 import base64
@@ -16,6 +20,74 @@ import httpx
 BASE_URL = "https://promokit.test"
 API_KEY = "pk-test-0123456789abcdef"  # made up
 KIT_VARIANTS = ("announce", "mid", "lastcall")
+
+# promo-kit's request contract (its `schemas.py` and the defaults of its `Settings`).
+ASSETS = ("social", "poster", "landing", "email")
+SUPPORTED_PLATFORMS = ("instagram", "x")
+MAX_TITLE_CHARS = 300
+MAX_DESCRIPTION_CHARS = 5000
+MAX_SHORT_FIELD_CHARS = 512
+MAX_HINT_CHARS = 500
+MAX_BRAND_VOICE_EXAMPLES = 10
+MAX_BRAND_VOICE_CHARS = 5000
+MAX_PLATFORMS = 2
+_SHORT_FIELDS = ("imageUrl", "category", "eventDate", "venue", "price")
+
+
+def contract_violations(path: str, body: Any) -> list[dict[str, Any]]:
+    """Why promo-kit would refuse this request body, as the `details` of its `400`. An empty
+    list means the body is inside the contract."""
+    found: list[dict[str, Any]] = []
+
+    def refuse(message: str, *location: str | int) -> None:
+        found.append({"loc": ["body", *location], "msg": message})
+
+    def text(value: Any, limit: int, *location: str | int) -> None:
+        if not isinstance(value, str):
+            refuse("Input should be a valid string", *location)
+        elif len(value) > limit:
+            refuse(f"String should have at most {limit} characters", *location)
+
+    if not isinstance(body, dict):
+        return [{"loc": ["body"], "msg": "Input should be a valid dictionary"}]
+    if path == "/promokit/regenerate" and body.get("asset") not in ASSETS:
+        refuse("Input should be 'social', 'poster', 'landing' or 'email'", "asset")
+
+    event = body.get("event")
+    if not isinstance(event, dict):
+        refuse("Field required", "event")
+    else:
+        for name, limit in (("title", MAX_TITLE_CHARS), ("description", MAX_DESCRIPTION_CHARS)):
+            if name not in event:
+                refuse("Field required", "event", name)
+            else:
+                text(event[name], limit, "event", name)
+        for name in _SHORT_FIELDS:
+            if event.get(name) is not None:
+                text(event[name], MAX_SHORT_FIELD_CHARS, "event", name)
+
+    options = body.get("options", {})
+    if not isinstance(options, dict):
+        refuse("Input should be a valid dictionary", "options")
+        return found
+    platforms = options.get("platforms", [])
+    if not isinstance(platforms, list) or len(platforms) > MAX_PLATFORMS:
+        refuse(f"List should have at most {MAX_PLATFORMS} items", "options", "platforms")
+    elif any(name not in SUPPORTED_PLATFORMS for name in platforms):
+        refuse("Value error, unsupported platform(s)", "options", "platforms")
+    examples = options.get("brandVoiceExamples", [])
+    if not isinstance(examples, list) or len(examples) > MAX_BRAND_VOICE_EXAMPLES:
+        refuse(
+            f"List should have at most {MAX_BRAND_VOICE_EXAMPLES} items",
+            "options",
+            "brandVoiceExamples",
+        )
+    else:
+        for index, example in enumerate(examples):
+            text(example, MAX_BRAND_VOICE_CHARS, "options", "brandVoiceExamples", index)
+    if path == "/promokit/regenerate" and options.get("tweakHint") is not None:
+        text(options["tweakHint"], MAX_HINT_CHARS, "options", "tweakHint")
+    return found
 
 
 def png_bytes(seed: int = 0) -> bytes:
@@ -66,7 +138,7 @@ class FakePromoKit:
         hint = options.get("tweakHint")
         title = event["title"]
         if name == "social":
-            platforms = options.get("platforms", ["instagram", "x"])
+            platforms = options.get("platforms", list(SUPPORTED_PLATFORMS))
             return {
                 "status": "ok",
                 "variants": [
@@ -109,13 +181,18 @@ class FakePromoKit:
                 200, content=self.poster_png(generation), headers={"content-type": "image/png"}
             )
         if request.headers.get("authorization") != f"Bearer {API_KEY}":
-            return httpx.Response(401, json={"error": "unauthorized"})
+            return httpx.Response(401, json={"detail": "Invalid or missing API key"})
         body = json.loads(request.content)
         self.requests.append((request.url.path, body))
         if self.status_code is not None:
             return httpx.Response(self.status_code, json={"error": "upstream"})
         if self.reject_with is not None:
             return httpx.Response(400, json=self.reject_with)
+        if request.url.path not in ("/promokit", "/promokit/regenerate"):
+            return httpx.Response(404, json={"detail": "Not Found"})
+        violations = contract_violations(request.url.path, body)
+        if violations:
+            return httpx.Response(400, json={"error": "validation_error", "details": violations})
         self.generation += 1
         event, options = body["event"], body.get("options", {})
         if request.url.path == "/promokit":
