@@ -643,7 +643,8 @@ pending run per campaign and trigger type exists at a time.
   threshold to that threshold or above it, for an `active` event.
 - `run_due` starts the pending run that has waited longest. A run of a campaign that was
   cancelled after the trigger was queued ends `ok` without a model call. A run left `running`
-  for more than two time limits was lost with its worker, and is closed as `timeout`.
+  for more than two time limits was lost with its worker, and is closed as `timeout`, with the
+  `agent.run` audit entry that its runner did not write.
 - With `Settings.agent_enabled` false, `enqueue` adds no row and `run_due` does nothing. Runs
   that are already pending stay pending.
 

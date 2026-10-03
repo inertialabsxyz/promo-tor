@@ -15,11 +15,19 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from promotor.audit import service as audit
+from promotor.auth import Actor
 from promotor.db.models import AgentRun, Campaign, Event
 from promotor.db.session import session_scope
 from promotor.observability import AGENT_RUNS
 from promotor.runtime import Runtime
-from promotor.schemas.enums import AgentRunStatus, AgentTrigger, CampaignStatus, EventStatus
+from promotor.schemas.enums import (
+    ActorType,
+    AgentRunStatus,
+    AgentTrigger,
+    CampaignStatus,
+    EventStatus,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -100,10 +108,13 @@ async def add_scheduled(rt: Runtime, session: AsyncSession, now: datetime) -> No
 
 
 async def close_lost_runs(rt: Runtime, session: AsyncSession, now: datetime) -> None:
-    """Mark runs left `running` by a worker that died as `timeout`."""
+    """Mark runs left `running` by a worker that died as `timeout`.
+
+    The runner did not record such a run, so its `agent.run` audit entry is written here: every
+    run has one (FR-14)."""
     limit = timedelta(seconds=rt.settings.agent_run_timeout_seconds * LOST_RUN_TIMEOUTS)
     lost = (
-        await session.scalars(
+        await session.execute(
             update(AgentRun)
             .where(
                 AgentRun.status == AgentRunStatus.RUNNING.value,
@@ -114,10 +125,20 @@ async def close_lost_runs(rt: Runtime, session: AsyncSession, now: datetime) -> 
                 finished_at=now,
                 error="the run did not finish: its worker stopped",
             )
-            .returning(AgentRun.id)
+            .returning(AgentRun.id, AgentRun.campaign_id, AgentRun.trigger)
         )
     ).all()
-    for run_id in lost:
+    for run_id, campaign_id, trigger in lost:
+        campaign = await session.get_one(Campaign, campaign_id)
+        await audit.record(
+            session,
+            organisation_id=campaign.organisation_id,
+            campaign_id=campaign.id,
+            action="agent.run",
+            actor=Actor(ActorType.AGENT, str(run_id)),
+            at=now,
+            detail={"trigger": trigger, "status": AgentRunStatus.TIMEOUT.value, "lost": True},
+        )
         AGENT_RUNS.labels(outcome=AgentRunStatus.TIMEOUT.value).inc()
         log.warning("agent_run_lost", agent_run_id=str(run_id))
 

@@ -189,7 +189,7 @@ async def test_a_failing_trigger_does_not_undo_the_record_of_a_publish(
 
 
 async def test_a_run_left_running_by_a_dead_worker_is_closed(
-    rt: Runtime, campaign: dict[str, Any], clock: FakeClock
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any], clock: FakeClock
 ) -> None:
     rt.agent_model_override = FakeAgentModel()
     run_id = await add_run(rt, campaign["id"], AgentTrigger.SALES_MILESTONE)
@@ -200,3 +200,12 @@ async def test_a_run_left_running_by_a_dead_worker_is_closed(
     run = await _the_run(rt)
     assert (run.status, run.finished_at) == ("timeout", clock.now())
     assert isinstance(run.finished_at, datetime)
+    # The runner never recorded this run, so the audit entry every run has is written here.
+    audit = await client.get("/v1/audit", params={"action": "agent.run"}, headers=org.headers)
+    [entry] = audit.json()["entries"]
+    assert (entry["actor_type"], entry["actor_ref"]) == ("agent", str(run_id))
+    assert (entry["detail"]["status"], entry["detail"]["lost"]) == ("timeout", True)
+    # A later tick does not write it again.
+    await triggers.run_due(rt, clock.now())
+    audit = await client.get("/v1/audit", params={"action": "agent.run"}, headers=org.headers)
+    assert len(audit.json()["entries"]) == 1
