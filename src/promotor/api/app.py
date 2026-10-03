@@ -72,6 +72,10 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         version=__version__,
         description="Takes a promo kit through review and approval, then publishes it on schedule.",
         lifespan=lifespan,
+        # No user interface in Phase A (requirements §3): the interactive documentation pages are
+        # not served. The OpenAPI document itself stays at `/openapi.json`.
+        docs_url=None,
+        redoc_url=None,
     )
     if runtime is not None:
         # Available without running the lifespan (e.g. under httpx's ASGITransport in tests).
