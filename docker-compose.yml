@@ -1,4 +1,27 @@
-# Local and test database. `make db-up` starts it; the test suite runs offline against it.
+# The local stack: Postgres, the migration step, the api and the worker (architecture §18).
+#
+#   make db-up              only Postgres — what the test suite needs
+#   docker compose up -d    everything; the api is on http://localhost:8000
+#
+# Local only. The api and the worker read `.env` if there is one (see .env.example). Without
+# PROMOTOR_ENABLED_CHANNELS, every item goes to the recording fake channel, so nothing is
+# published anywhere. promo-kit is not part of this stack: by default it is looked for on the
+# host machine, port 8001.
+
+x-app: &app
+  build: .
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    PROMOTOR_DATABASE_URL: postgresql+psycopg://promotor:promotor@db:5432/promotor
+    PROMOTOR_DATABASE_URL_DIRECT: postgresql+psycopg://promotor:promotor@db:5432/promotor
+    PROMOTOR_ENABLED_CHANNELS: ${PROMOTOR_ENABLED_CHANNELS:-fake}
+    PROMOTOR_PROMOKIT_BASE_URL: ${PROMOTOR_PROMOKIT_BASE_URL:-http://host.docker.internal:8001}
+  extra_hosts:
+    # Docker Desktop has this name already; on Linux it must be mapped.
+    - "host.docker.internal:host-gateway"
+
 services:
   db:
     image: postgres:17
@@ -15,6 +38,29 @@ services:
       interval: 2s
       timeout: 3s
       retries: 30
+
+  # The release step: runs once and exits. The api and the worker start after it.
+  migrate:
+    <<: *app
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    ports:
+      - "8000:8000"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "promotor.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
 volumes:
   promotor-db:
