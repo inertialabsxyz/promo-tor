@@ -29,6 +29,7 @@ from tests.xposting import (
     x_transport,
 )
 
+from promotor import observability
 from promotor.channels.base import PermanentError, TransientError
 from promotor.config import Settings
 from promotor.connections import crypto, oauth, service
@@ -289,6 +290,20 @@ async def test_a_callback_with_an_unknown_state_is_rejected(
 
     assert x.calls == []
     assert await x_connection(rt, org) is None
+
+
+async def test_a_callback_with_an_unknown_state_cannot_mask_words_in_the_logs(
+    client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The redirect carries no API key. A caller without a state promo-tor issued must not be
+    able to add a value of its own choosing to the values that are masked in every log record
+    and stored failure detail."""
+    monkeypatch.setattr(observability, "_known_secrets", set())
+    chosen = "connection_expired"
+
+    await _assert_state_rejected(await callback(client, "not-a-state-promo-tor-issued", chosen))
+
+    assert observability.redact_text(f"failed: {chosen}") == f"failed: {chosen}"
 
 
 async def test_a_callback_with_an_expired_state_is_rejected(

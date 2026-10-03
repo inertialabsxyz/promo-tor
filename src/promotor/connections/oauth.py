@@ -323,8 +323,10 @@ async def complete(
     """Finish an OAuth round trip: exchange the code and store the connection. The organisation
     comes from the stored `state`, because the platform's redirect carries no API key."""
     provider = _provider(channel)
-    register_secret(code)
     stored = await _consume_state(rt, channel, state)
+    # Only after the state is known: the redirect carries no API key, so before this point the
+    # caller could be anyone, and a masked value is masked in every later log record.
+    register_secret(code)
     uri = _configured_redirect_uri(rt, provider)
     try:
         verifier = crypto.decrypt_credentials(rt.settings, stored.verifier_enc or "")["verifier"]
