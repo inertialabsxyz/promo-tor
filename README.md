@@ -35,10 +35,14 @@ organisation has connected its Resend API key (`PUT /v1/connections/email`; the 
 encrypted and never returned). An approved social post is published to X once the organisation
 has connected its X account through OAuth (`POST /v1/connections/x/oauth/start`, then X's
 redirect to `GET /v1/connections/x/oauth/callback`; this needs `PROMOTOR_X_CLIENT_ID`,
-`PROMOTOR_X_CLIENT_SECRET` and `PROMOTOR_OAUTH_REDIRECT_BASE_URL`). The tokens are stored
-encrypted and refreshed by the worker. Instagram and the campaign agent are stubs until their phase
-lands: their routes answer `501`, and an item due on a channel that is not built fails with
-`channel_error`. With `PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a
+`PROMOTOR_X_CLIENT_SECRET` and `PROMOTOR_OAUTH_REDIRECT_BASE_URL`). An approved Instagram post —
+the poster as a JPEG, with the approved text as its caption — is published to an Instagram Business
+or Creator account once the organisation has connected it in the same way
+(`/v1/connections/instagram/oauth/...`; this needs `PROMOTOR_INSTAGRAM_APP_ID`,
+`PROMOTOR_INSTAGRAM_APP_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL` and the asset store, because
+Instagram downloads the image from its public URL). The tokens are stored
+encrypted and refreshed by the worker. The campaign agent is a stub until its phase
+lands: its routes answer `501`. With `PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a
 recording fake channel instead. The spec is
 [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
 plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased

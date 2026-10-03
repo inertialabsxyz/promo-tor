@@ -486,7 +486,7 @@ class ChannelAdapter(Protocol):
 | `landing` (A.3) | upload poster, render HTML, upload page (§12) | sanitised HTML, JSON-LD present | object exists with the expected hash | none |
 | `email` (A.4) | Resend: create a broadcast for the audience ID (Resend's `segment_id`), then send it | subject and body present, unsubscribe placeholder present | broadcast ID in the checkpoint; read its status | whole-broadcast counts from `GET /emails/metrics` (see §19) |
 | `x` (A.5) | `POST /2/tweets`, OAuth 2.0 user context; the body is the approved text only | text present, ≤ 280 weighted characters | the first attempt's time is in the checkpoint; look for the text among the account's posts since then (`GET /2/users/{id}/tweets`). X's duplicate-content refusal is "already published" | public metrics of the post (`GET /2/tweets/{id}`) |
-| `instagram` (A.6) | create a media container from the public JPEG URL, then publish it | caption ≤ 2,200 characters, ≤ 30 hashtags, JPEG, aspect ratio 4:5 to 1.91:1 | container ID in the checkpoint; read its status | media insights |
+| `instagram` (A.6) | `POST /<IG_ID>/media` creates a media container from the public JPEG URL and the approved text as the caption; when its status is `FINISHED`, `POST /<IG_ID>/media_publish` publishes it; the permalink is then read (`GET /<MEDIA_ID>`). The account's publishing limit is read first (`GET /<IG_ID>/content_publishing_limit`): at the limit is a `TransientError` | caption present, ≤ 2,200 characters, ≤ 30 hashtags, ≤ 20 @ mentions; the poster exists, converts to a JPEG of at most 8 MiB, aspect ratio 4:5 to 1.91:1 | container ID in the checkpoint; read its status. `PUBLISHED`: the post is found among the account's media (`GET /<IG_ID>/media`) by its caption and time. Anything else: not published (see §19) | aggregate media insights (`GET /<MEDIA_ID>/insights`): views, reach, likes, comments, shares, saves, total interactions |
 
 ---
 
@@ -567,8 +567,18 @@ class ChannelAdapter(Protocol):
   `oauth_state_invalid`. A code the platform refuses is a `400` `oauth_exchange_failed`; a
   platform that does not answer is a `502` `oauth_provider_unavailable`. The start is audited
   with the member of staff; the redirect names nobody, so the connection is audited as `system`.
-- **Instagram (A.6):** Instagram Login for a Business or Creator account; scopes for basic
-  access, content publishing and insights. Long-lived tokens are refreshed before expiry.
+- **Instagram (A.6):** Instagram Login for a Business or Creator account (the Instagram API
+  with Instagram Login, host `graph.instagram.com`); scopes `instagram_business_basic`,
+  `instagram_business_content_publish` and `instagram_business_manage_insights` — read the
+  account and its media, publish, read aggregate insights, and nothing more. There is no PKCE:
+  the app secret authenticates the exchange, so `start` needs both `instagram_app_id` and
+  `instagram_app_secret`. The callback exchanges the code for a short-lived token, exchanges
+  that for a long-lived token (60 days), and calls `GET /me`: the account reference is the
+  account's ID, and the ID, the username and the account type are the connection's non-secret
+  settings. An account that is not `Business` or `Media_Creator` is refused with a `400`
+  `instagram_account_not_professional`, and nothing is stored. There is no refresh token: a
+  long-lived token is refreshed with itself, and Instagram refuses one that has expired. Only
+  the long-lived token is stored.
 - `refresh_due` refreshes tokens near expiry (fifteen minutes before). A refresh that fails
   marks the connection `expired`; items due on that channel then fail with `connection_expired`
   (FR-7). "Fails" means the platform refused the refresh token. A refresh the platform could not
@@ -587,7 +597,7 @@ class ChannelAdapter(Protocol):
   credential-shaped keys from every log record (EV-9).
 
 Exact scope names and endpoints must be checked against each platform's current documentation
-when the adapter is built (requirements §9).
+when the adapter is built (requirements §9). Checked for X and for Instagram on 2026-10-03.
 
 ---
 
@@ -863,3 +873,51 @@ These go beyond what the requirements state. Each is built as described unless c
     `403` (other than duplicate content) or another `4xx` is `channel_error` and leaves the
     connection `connected`. A `429` or a `5xx` is retried within the grace window. `revoked` is
     not used for X: X answers a withdrawn grant and an expired token alike.
+33. **No Meta app review for the centre's own account** (checked 2026-10-03; requirements §9).
+    Meta's Instagram Platform overview says: "If your app only serves your Instagram
+    professional account or an account you manage, Standard Access is all your app needs."
+    Standard Access needs no app review and no business verification. Advanced Access — app
+    review and business verification — is needed when the app serves accounts that have no role
+    on it, which is Phase B. For Phase A, the centre's Instagram account must have a role on
+    the centre's Meta app (for example, Instagram Tester).
+34. **Exactly-once on Instagram rests on the container** (§10.3, §11), because Instagram has no
+    idempotency key. The container ID is saved before the publish call, and every later attempt
+    reads the container's status first. `FINISHED`: publish it. `IN_PROGRESS`: read the status
+    up to five times, two seconds apart, then try again on the next tick. `PUBLISHED`: never
+    publish it again. `EXPIRED` (24 hours, or Instagram no longer has it): forget it, and the
+    next attempt makes a new one. `ERROR`: forget it and fail the item with `channel_error`. A
+    create whose answer was lost leaves an unpublished container at Instagram — a container is
+    not a post — rather than risk a second post.
+35. **A published container's post is found by its caption.** No documented call gives the media
+    ID of a container. If the answer to the publish call was lost, the adapter lists the
+    account's media since the first attempt (less five minutes, for clock difference) and takes
+    the post with the approved caption. If Instagram does not list it yet, the attempt is
+    retried; nothing is published again. So a post staff made by hand with the same caption in
+    that time counts as the item's publication. The media ID is saved in the checkpoint as soon
+    as it is known, so a failed read of the permalink never causes a second publish. A
+    permalink that cannot be read does not fail a published item: the item is `published` with
+    its ID and without a URL.
+36. **The publishing limit is the number Instagram returns.** Meta's guide says 100 API-published
+    posts in 24 hours; its reference page for `content_publishing_limit` says 50. The adapter
+    compares `quota_usage` with `quota_total` before it makes a container, and also takes
+    Instagram's own refusal (error subcode `2207042`) as "over the limit". Both are a
+    `TransientError`, so the item waits within the grace window. If the limit cannot be read,
+    the publish continues, because Instagram enforces the limit itself.
+37. **Which Instagram answers end the connection.** Graph error code `190` or `102`, or a `401`,
+    on any API call marks the connection `expired` and fails the item with `connection_expired`;
+    so does a refresh Instagram refuses. Rate-limit codes (`4`, `17`, `32`, `341`, `613`, a
+    `429`), codes `1` and `2`, `is_transient` errors and a `5xx` are retried within the grace
+    window. Any other refusal is `channel_error` and leaves the connection `connected`.
+    `revoked` is not used for Instagram: its subcodes do not separate a removed app from an
+    expired token reliably.
+38. **Instagram's long-lived token is refreshed fifteen minutes before its 60 days end**, by the
+    same loop as X (§13). Instagram allows a refresh from 24 hours after issue, so an earlier
+    refresh is possible; it is not done, to keep one rule for both platforms. If the worker is
+    down through that window and the token expires, the connection becomes `expired` and staff
+    connect again.
+39. **Instagram's extra limits.** Beyond the §11 limits first listed, Meta documents at most 20
+    @ mentions in a caption and at most 8 MiB for the image; both are checked. A character
+    outside the basic plane (most emoji) is counted as 2 against the 2,200, because Meta does
+    not say how it counts them. Meta also documents a width from 320 to 1,440 pixels;
+    Instagram scales an image outside that range, so it is not a constraint here. The
+    `impressions` insight is deprecated for new media; `views` is collected instead.
