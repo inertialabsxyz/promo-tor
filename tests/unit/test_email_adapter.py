@@ -1,0 +1,129 @@
+"""The Resend adapter's pure parts: constraints, the unsubscribe mapping, error classes.
+
+Architecture §5, §11. Publishing against the fake Resend is in `tests/integration/` and
+`tests/invariants/`.
+"""
+
+from typing import Any
+
+import pytest
+from tests.fakes import resend as fake_resend
+from tests.stub_checks import bare_runtime
+
+from promotor.channels import email
+from promotor.channels.email import ResendEmailAdapter, map_unsubscribe
+
+VALID = {"subject": "Jazz Night", "body_html": "<p>Come along.</p><p>{{unsubscribe}}</p>"}
+
+
+async def _codes(content: dict[str, Any]) -> list[tuple[str, str | None]]:
+    violations = await ResendEmailAdapter(bare_runtime()).validate(content)
+    return [(violation.code, violation.field) for violation in violations]
+
+
+async def test_valid_email_content_has_no_violations() -> None:
+    assert await _codes(VALID) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({"subject": ""}, [("subject_missing", "subject")]),
+        ({"subject": "   "}, [("subject_missing", "subject")]),
+        ({"subject": None}, [("subject_missing", "subject")]),
+        ({"body_html": ""}, [("body_missing", "body_html")]),
+        ({"body_html": " \n "}, [("body_missing", "body_html")]),
+        ({"body_html": "<p>Come along.</p>"}, [("unsubscribe_missing", "body_html")]),
+        # A link that only looks like one, or Resend's own tag typed in by hand, is not the
+        # placeholder promo-kit emits.
+        (
+            {"body_html": "<p><a href='/unsubscribe'>Unsubscribe</a></p>"},
+            [("unsubscribe_missing", "body_html")],
+        ),
+        (
+            {"body_html": "<p>{{{RESEND_UNSUBSCRIBE_URL}}}</p>"},
+            [("unsubscribe_missing", "body_html")],
+        ),
+        ({"body_html": "<p>{{{unsubscribe}}}</p>"}, [("unsubscribe_missing", "body_html")]),
+        (
+            {"subject": "", "body_html": "<p>Hi</p>"},
+            [("subject_missing", "subject"), ("unsubscribe_missing", "body_html")],
+        ),
+    ],
+)
+async def test_each_constraint_is_reported(
+    change: dict[str, Any], expected: list[tuple[str, str]]
+) -> None:
+    assert await _codes({**VALID, **change}) == expected
+
+
+async def test_missing_fields_are_violations_not_errors() -> None:
+    assert await _codes({}) == [("subject_missing", "subject"), ("body_missing", "body_html")]
+
+
+def test_the_unsubscribe_placeholder_becomes_resends_merge_tag() -> None:
+    assert email.UNSUBSCRIBE_MERGE_TAG == "{{{RESEND_UNSUBSCRIBE_URL}}}"
+    assert map_unsubscribe('<a href="{{unsubscribe}}">Unsubscribe</a>') == (
+        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a>'
+    )
+    assert map_unsubscribe("{{ unsubscribe }} and {{unsubscribe}}") == (
+        "{{{RESEND_UNSUBSCRIBE_URL}}} and {{{RESEND_UNSUBSCRIBE_URL}}}"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>No placeholder at all</p>",
+        "<p>{{{contact.first_name|there}}}</p>",
+        "<p>{{unsubscribed}} {{ Unsubscribe }} {unsubscribe}</p>",
+        "<p>{{{unsubscribe}}}</p>",
+    ],
+)
+def test_nothing_but_the_placeholder_is_changed(body: str) -> None:
+    assert map_unsubscribe(body) == body
+
+
+def test_the_mapping_changes_only_the_placeholder_inside_a_larger_body() -> None:
+    before, after = "<h1>Jazz & blues — €12</h1>\n<p>", "</p>\n<!-- {{ other }} -->"
+    assert map_unsubscribe(before + "{{unsubscribe}}" + after) == (
+        before + "{{{RESEND_UNSUBSCRIBE_URL}}}" + after
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "rejected"),
+    [
+        ("missing_api_key", True),
+        ("restricted_api_key_send_only", True),
+        ("restricted_api_key", True),
+        ("suspended_api_key", True),
+        ("invalid_permission", True),
+        # A 403 that says nothing about the key.
+        ("domain_not_verified", False),
+        ("contacts_quota", False),
+        ("validation_error", False),
+        ("not_found", False),
+        ("rate_limit_exceeded", False),
+        ("monthly_quota_exceeded", False),
+        ("application_error", False),
+    ],
+)
+def test_which_recorded_errors_mean_the_key_was_rejected(error: str, rejected: bool) -> None:
+    recorded = fake_resend.ERRORS[error]
+    assert email._key_rejected(recorded["statusCode"], recorded["name"]) is rejected
+
+
+def test_a_403_with_no_error_name_is_an_invalid_key() -> None:
+    # Resend's response-code table: "403 — The API key used was invalid."
+    assert email._key_rejected(403, "") is True
+    assert email._key_rejected(400, "") is False
+    assert email._key_rejected(500, "") is False
+
+
+def test_only_counts_are_asked_for_never_rates_or_recipients() -> None:
+    assert not [name for name in email.METRICS if name.endswith("_rate")]
+    assert set(email.METRICS) <= {
+        "sent", "delivered", "bounced", "complained", "unsubscribed",
+        "opened", "unique_opened", "clicked", "unique_clicked",
+    }  # fmt: skip

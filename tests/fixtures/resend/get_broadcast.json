@@ -1,0 +1,18 @@
+{
+  "object": "broadcast",
+  "id": "559ac32e-9ef5-46fb-82a1-b76b840c0f7b",
+  "name": "Announcements",
+  "audience_id": "78261eea-8f8b-4381-83c6-79fa7120f1cf",
+  "segment_id": "78261eea-8f8b-4381-83c6-79fa7120f1cf",
+  "from": "Acme <onboarding@resend.dev>",
+  "subject": "hello world",
+  "reply_to": null,
+  "preview_text": "Check out our latest announcements",
+  "html": "<p>Hello {{{contact.first_name|there}}}!</p>",
+  "text": "Hello {{{contact.first_name|there}}}!",
+  "status": "draft",
+  "created_at": "2026-12-01 19:32:22.980+00",
+  "scheduled_at": null,
+  "sent_at": null,
+  "topic_id": "b6d24b8e-af0b-4c3c-be0c-359bbd97381e"
+}

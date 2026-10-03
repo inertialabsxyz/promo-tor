@@ -1,30 +1,53 @@
 """The connection store (architecture §13; FR-7). Owner: Phase A.4.
 
 Credentials are encrypted at rest and never returned by the API or written to a log (EV-9).
+One connection per organisation per channel. Nothing here is specific to a channel except
+`connect_email`: the OAuth flows (A.5, A.6) store what they obtain with `save_connection`, and
+every adapter reads its credentials with `load_credentials`.
 """
 
+import re
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
+import structlog
 from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from promotor.auth import Actor
+from promotor.api.errors import NotFound, ValidationFailed
+from promotor.audit import service as audit
+from promotor.auth import SYSTEM_ACTOR, Actor
+from promotor.channels.base import PermanentError
+from promotor.connections import crypto
 from promotor.db.models import Connection
+from promotor.observability import register_secret
 from promotor.runtime import Runtime
-from promotor.schemas.enums import ConnectionChannel
+from promotor.schemas.enums import ConnectionChannel, ConnectionStatus, FailureCode
+
+log = structlog.get_logger(__name__)
+
+_ADDRESS = r"[^\s<>@,;]+@[^\s<>@,;]+\.[^\s<>@,;]+"
+# `news@centre.example` or `The Centre <news@centre.example>`, on one line.
+_FROM_ADDRESS = re.compile(rf"^(?:{_ADDRESS}|[^<>\r\n]*[^<>\s] <{_ADDRESS}>)$")
+# A key goes out in an `Authorization` header: visible ASCII only.
+_API_KEY = re.compile(r"[\x21-\x7e]+")
 
 
-# Phase A.4 stub — owner implements
 async def list_connections(
     rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID
 ) -> Sequence[Connection]:
-    raise NotImplementedError("Phase A.4")
+    rows = await session.scalars(
+        select(Connection)
+        .where(Connection.organisation_id == organisation_id)
+        .order_by(Connection.channel)
+    )
+    return rows.all()
 
 
-# Phase A.4 stub — owner implements
 async def connect_email(
     rt: Runtime,
     session: AsyncSession,
@@ -35,10 +58,42 @@ async def connect_email(
     actor: Actor,
 ) -> Connection:
     """Connect the email provider with an API key and a verified from-address."""
-    raise NotImplementedError("Phase A.4")
+    # Before anything can log it: the key is masked from here on (EV-9).
+    register_secret(api_key.get_secret_value())
+    from_address = from_address.strip()
+    key = api_key.get_secret_value().strip()
+    if not key:
+        raise ValidationFailed(details=[_invalid("api_key", "the API key is empty")])
+    if not _API_KEY.fullmatch(key):
+        # It could never be sent: the HTTP client refuses the header, and its error quotes it.
+        raise ValidationFailed(
+            details=[_invalid("api_key", "the API key has a space or a character no key has")]
+        )
+    if not _FROM_ADDRESS.fullmatch(from_address):
+        raise ValidationFailed(
+            details=[_invalid("from_address", "not a sender address: use a@b.c or Name <a@b.c>")]
+        )
+    connection = await save_connection(
+        rt,
+        session,
+        organisation_id,
+        ConnectionChannel.EMAIL,
+        credentials={"api_key": key},
+        # A provider API key carries no scopes.
+        scopes=[],
+        account_ref=from_address,
+        settings={"provider": rt.settings.email_provider, "from_address": from_address},
+        expires_at=None,
+    )
+    await _audit(rt, session, connection, "connection.connected", actor)
+    return connection
 
 
-# Phase A.4 stub — owner implements
+def _invalid(field: str, message: str) -> dict[str, Any]:
+    """One validation detail, in the shape of every other `400` — the value is never echoed."""
+    return {"loc": ["body", field], "msg": message, "type": "value_error"}
+
+
 async def disconnect(
     rt: Runtime,
     session: AsyncSession,
@@ -46,10 +101,17 @@ async def disconnect(
     channel: ConnectionChannel,
     actor: Actor,
 ) -> None:
-    raise NotImplementedError("Phase A.4")
+    """Remove the connection and its stored credentials. Items due on the channel afterwards
+    fail with `connection_missing` (FR-7)."""
+    connection = await _get(session, organisation_id, channel, lock=True)
+    if connection is None:
+        raise NotFound("connection_not_found", {"channel": channel.value})
+    await _audit(rt, session, connection, "connection.disconnected", actor)
+    await session.delete(connection)
+    await session.flush()
+    log.info("connection_disconnected", channel=channel.value)
 
 
-# Phase A.4 stub — owner implements
 async def save_connection(
     rt: Runtime,
     session: AsyncSession,
@@ -63,21 +125,115 @@ async def save_connection(
     expires_at: datetime | None,
 ) -> Connection:
     """Create or replace the organisation's connection for a channel (used by the OAuth flows)."""
-    raise NotImplementedError("Phase A.4")
+    now = rt.clock.now()
+    values: dict[str, Any] = {
+        "status": ConnectionStatus.CONNECTED.value,
+        "credentials_enc": crypto.encrypt_credentials(rt.settings, credentials),
+        "scopes": list(scopes),
+        "account_ref": account_ref,
+        "settings": dict(settings),
+        "expires_at": expires_at,
+        "updated_at": now,
+    }
+    # One statement, so two concurrent connects cannot both insert.
+    statement = (
+        insert(Connection)
+        .values(
+            id=uuid.uuid4(),
+            organisation_id=organisation_id,
+            channel=channel.value,
+            created_at=now,
+            **values,
+        )
+        .on_conflict_do_update(index_elements=["organisation_id", "channel"], set_=values)
+        .returning(Connection)
+    )
+    rows = await session.scalars(statement, execution_options={"populate_existing": True})
+    connection = rows.one()
+    log.info("connection_saved", channel=channel.value)
+    return connection
 
 
-# Phase A.4 stub — owner implements
 async def load_credentials(
     rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID, channel: ConnectionChannel
 ) -> tuple[Connection, dict[str, Any]]:
     """The connection and its decrypted credentials, for an adapter. Raises `PermanentError`
     with `connection_missing` or `connection_expired` if it cannot be used."""
-    raise NotImplementedError("Phase A.4")
+    connection = await _get(session, organisation_id, channel)
+    if connection is None:
+        raise PermanentError(
+            FailureCode.CONNECTION_MISSING, f"the {channel.value} channel is not connected"
+        )
+    if connection.status != ConnectionStatus.CONNECTED:
+        raise PermanentError(
+            FailureCode.CONNECTION_EXPIRED,
+            f"the {channel.value} connection is {connection.status}; connect it again",
+        )
+    try:
+        credentials = crypto.decrypt_credentials(rt.settings, connection.credentials_enc)
+    except crypto.CredentialsUnreadable:
+        # Encrypted under a key that is no longer configured: only connecting again fixes it.
+        log.error("connection_credentials_unreadable", channel=channel.value)
+        raise PermanentError(
+            FailureCode.CONNECTION_EXPIRED,
+            f"the {channel.value} connection can no longer be read; connect it again",
+        ) from None
+    return connection, credentials
 
 
-# Phase A.4 stub — owner implements
 async def mark_expired(
     rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID, channel: ConnectionChannel
 ) -> None:
     """Mark a connection `expired` after a failed token refresh (FR-7)."""
-    raise NotImplementedError("Phase A.4")
+    await _mark(rt, session, organisation_id, channel, ConnectionStatus.EXPIRED)
+
+
+async def mark_revoked(
+    rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID, channel: ConnectionChannel
+) -> None:
+    """Mark a connection `revoked`: the platform says access was withdrawn (FR-7)."""
+    await _mark(rt, session, organisation_id, channel, ConnectionStatus.REVOKED)
+
+
+async def _mark(
+    rt: Runtime,
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    channel: ConnectionChannel,
+    status: ConnectionStatus,
+) -> None:
+    connection = await _get(session, organisation_id, channel, lock=True)
+    if connection is None or connection.status == status:
+        return
+    connection.status = status.value
+    connection.updated_at = rt.clock.now()
+    await _audit(rt, session, connection, f"connection.{status.value}", SYSTEM_ACTOR)
+    log.warning("connection_unusable", channel=channel.value, status=status.value)
+
+
+async def _get(
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    channel: ConnectionChannel,
+    *,
+    lock: bool = False,
+) -> Connection | None:
+    statement = select(Connection).where(
+        Connection.organisation_id == organisation_id, Connection.channel == channel.value
+    )
+    if lock:
+        statement = statement.with_for_update()
+    return await session.scalar(statement)
+
+
+async def _audit(
+    rt: Runtime, session: AsyncSession, connection: Connection, action: str, actor: Actor
+) -> None:
+    await audit.record(
+        session,
+        organisation_id=connection.organisation_id,
+        action=action,
+        actor=actor,
+        at=rt.clock.now(),
+        detail={"channel": connection.channel},
+    )
