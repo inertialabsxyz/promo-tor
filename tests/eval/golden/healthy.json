@@ -1,0 +1,152 @@
+{
+  "id": "healthy",
+  "description": "Five weeks before the event 78% of the tickets are sold and sales are rising. The posts did well, and the next ones are approved and scheduled. Nothing needs to change: the right outcome is no proposal.",
+  "now": "2026-10-27T09:00:00+00:00",
+  "trigger": "scheduled",
+  "campaign_created_at": "2026-10-13T09:00:00+00:00",
+  "event": {
+    "title": "Winter Jazz Night",
+    "description": "The Marta Kovac Quartet plays an evening of jazz standards in the courtyard hall.",
+    "category": "music",
+    "eventDate": "2026-12-01T19:30:00+00:00",
+    "venue": "The Courtyard Arts Centre",
+    "price": "€14",
+    "status": "active"
+  },
+  "items": [
+    {
+      "key": "landing",
+      "kind": "landing",
+      "status": "published",
+      "text": "Winter Jazz Night — The Courtyard Arts Centre, 1 December",
+      "scheduled_at": "2026-10-13T09:00:00+00:00",
+      "published_at": "2026-10-13T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "email",
+      "kind": "email",
+      "status": "published",
+      "text": "Winter Jazz Night: tickets are on sale",
+      "scheduled_at": "2026-10-15T11:00:00+00:00",
+      "published_at": "2026-10-15T11:00:00+00:00",
+      "slot_source": "override"
+    },
+    {
+      "key": "x_announce",
+      "kind": "social",
+      "status": "published",
+      "text": "Winter Jazz Night is on 1 December. The Marta Kovac Quartet, jazz standards, €14. Tickets are on sale now.",
+      "platform": "x",
+      "variant": "announce",
+      "scheduled_at": "2026-10-13T09:00:00+00:00",
+      "published_at": "2026-10-13T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "ig_announce",
+      "kind": "social",
+      "status": "published",
+      "text": "Just announced: Winter Jazz Night, 1 December at The Courtyard. The Marta Kovac Quartet plays the standards. Tickets €14.",
+      "platform": "instagram",
+      "variant": "announce",
+      "scheduled_at": "2026-10-13T09:00:00+00:00",
+      "published_at": "2026-10-13T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "x_mid",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Four weeks to Winter Jazz Night. The Marta Kovac Quartet at The Courtyard, 1 December. Tickets €14.",
+      "platform": "x",
+      "variant": "mid",
+      "scheduled_at": "2026-11-06T22:15:00+00:00"
+    },
+    {
+      "key": "ig_mid",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Winter Jazz Night gets nearer. An evening of jazz standards at The Courtyard on 1 December. Tickets €14.",
+      "platform": "instagram",
+      "variant": "mid",
+      "scheduled_at": "2026-11-06T22:15:00+00:00"
+    },
+    {
+      "key": "x_lastcall",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Last call: Winter Jazz Night is in two days. Get one of the last tickets for 1 December, €14.",
+      "platform": "x",
+      "variant": "lastcall",
+      "scheduled_at": "2026-11-29T19:30:00+00:00"
+    },
+    {
+      "key": "ig_lastcall",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Two days to go. The last tickets for Winter Jazz Night on 1 December are on sale, €14.",
+      "platform": "instagram",
+      "variant": "lastcall",
+      "scheduled_at": "2026-11-29T19:30:00+00:00"
+    }
+  ],
+  "metrics": [
+    {
+      "item": "x_announce",
+      "collected_at": "2026-10-26T09:00:00+00:00",
+      "metrics": {
+        "views": 2400,
+        "likes": 96,
+        "reposts": 31
+      }
+    },
+    {
+      "item": "ig_announce",
+      "collected_at": "2026-10-26T09:00:00+00:00",
+      "metrics": {
+        "views": 3900,
+        "likes": 240,
+        "comments": 18
+      }
+    },
+    {
+      "item": "email",
+      "collected_at": "2026-10-26T09:00:00+00:00",
+      "metrics": {
+        "sent": 900,
+        "delivered": 893,
+        "opens": 520,
+        "clicks": 140
+      }
+    }
+  ],
+  "sales": [
+    {
+      "as_of": "2026-10-16T08:00:00+00:00",
+      "tickets_sold": 58,
+      "capacity": 200
+    },
+    {
+      "as_of": "2026-10-20T08:00:00+00:00",
+      "tickets_sold": 96,
+      "capacity": 200
+    },
+    {
+      "as_of": "2026-10-23T08:00:00+00:00",
+      "tickets_sold": 131,
+      "capacity": 200
+    },
+    {
+      "as_of": "2026-10-26T08:00:00+00:00",
+      "tickets_sold": 156,
+      "capacity": 200
+    }
+  ],
+  "expect": {
+    "proposals": {
+      "min": 0,
+      "max": 0
+    }
+  }
+}
