@@ -11,8 +11,8 @@ schedule, channel credentials, publishing and cleanup. It calls promo-kit over i
 any other host.
 
 **Status:** Phases A.1 (foundation), A.2 (scheduler and publish pipeline, with the fake
-channel), A.3 (landing page and poster hosting) and A.4 (email, with the encrypted connection
-store) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
+channel), A.3 (landing page and poster hosting), A.4 (email, with the encrypted connection
+store) and A.5 (X, with the shared OAuth helpers and token refresh) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
 `docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)

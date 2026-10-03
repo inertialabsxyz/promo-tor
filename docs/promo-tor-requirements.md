@@ -207,10 +207,10 @@ Proposals never target already-published items. The number of open proposals per
 - promo-kit is reachable over HTTP and its API contract is stable (promo-kit `docs/promo-kit-architecture.md` §5).
 - The centre's Instagram account is (or will be converted to) a Business or Creator account; personal accounts cannot be published to via the API.
 - Publishing to the centre's own accounts through the centre's own Meta app does not require full Meta app review; that requirement arrives with Phase B, when third-party organisations connect accounts. *(To be re-verified against Meta's current rules before Instagram work starts.)*
-- X posting requires a paid API access tier at any meaningful volume; the cost is acceptable. *(To be confirmed against current pricing.)*
+- X posting requires a paid API access tier at any meaningful volume; the cost is acceptable. *(Checked 2026-10-03: X now charges per request, with no tiers — $0.015 a post, $0.20 a post that has a URL. See architecture §19 item 29. The cost still needs the centre's confirmation.)*
 - The host keeps its mailing list synced to the email provider with marketing consent recorded.
 - Event volume is low; a single instance with a small database is sufficient.
-- X and Instagram expose per-post metrics to the connected account with read scopes; X metrics access fits within the paid tier assumed above. *(To be confirmed.)*
+- X and Instagram expose per-post metrics to the connected account with read scopes; X metrics access fits within the paid tier assumed above. *(Checked for X 2026-10-03: public metrics are readable with the `tweet.read` and `users.read` scopes, at the per-request price of a post read; architecture §19 item 29. Instagram is to be confirmed in A.6.)*
 - The host can push aggregate ticket sales (e.g. tickets sold and capacity) through the event interface.
 - LLM cost per agent run is small at this event volume; the budget in NFR-8 is a safety bound, not a constraint on normal use.
 
