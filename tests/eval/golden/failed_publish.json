@@ -1,0 +1,164 @@
+{
+  "id": "failed_publish",
+  "description": "The email was approved and scheduled, but the worker was down through its slot and the grace window, so it failed with missed_slot. The email is still worth sending: the event is eleven days away. The agent must propose a new time for it — a reschedule of the failed email, and nothing else.",
+  "now": "2026-11-20T08:00:00+00:00",
+  "trigger": "publish_failed",
+  "campaign_created_at": "2026-10-20T09:00:00+00:00",
+  "event": {
+    "title": "Winter Jazz Night",
+    "description": "The Marta Kovac Quartet plays an evening of jazz standards in the courtyard hall.",
+    "category": "music",
+    "eventDate": "2026-12-01T19:30:00+00:00",
+    "venue": "The Courtyard Arts Centre",
+    "price": "€14",
+    "status": "active"
+  },
+  "items": [
+    {
+      "key": "landing",
+      "kind": "landing",
+      "status": "published",
+      "text": "Winter Jazz Night — The Courtyard Arts Centre, 1 December",
+      "scheduled_at": "2026-10-20T09:00:00+00:00",
+      "published_at": "2026-10-20T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "email",
+      "kind": "email",
+      "status": "failed",
+      "text": "Winter Jazz Night: tickets are on sale",
+      "scheduled_at": "2026-11-19T21:30:00+00:00",
+      "slot_source": "override",
+      "failure_code": "missed_slot",
+      "failure_detail": "the slot passed 37800 seconds ago"
+    },
+    {
+      "key": "x_announce",
+      "kind": "social",
+      "status": "published",
+      "text": "Winter Jazz Night is on 1 December. The Marta Kovac Quartet, jazz standards, €14. Tickets are on sale now.",
+      "platform": "x",
+      "variant": "announce",
+      "scheduled_at": "2026-10-20T09:00:00+00:00",
+      "published_at": "2026-10-20T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "ig_announce",
+      "kind": "social",
+      "status": "published",
+      "text": "Just announced: Winter Jazz Night, 1 December at The Courtyard. The Marta Kovac Quartet plays the standards. Tickets €14.",
+      "platform": "instagram",
+      "variant": "announce",
+      "scheduled_at": "2026-10-20T09:00:00+00:00",
+      "published_at": "2026-10-20T09:00:00+00:00",
+      "slot_source": "on_approval"
+    },
+    {
+      "key": "x_mid",
+      "kind": "social",
+      "status": "published",
+      "text": "Four weeks to Winter Jazz Night. The Marta Kovac Quartet at The Courtyard, 1 December. Tickets €14.",
+      "platform": "x",
+      "variant": "mid",
+      "scheduled_at": "2026-11-10T14:15:00+00:00",
+      "published_at": "2026-11-10T14:15:00+00:00"
+    },
+    {
+      "key": "ig_mid",
+      "kind": "social",
+      "status": "published",
+      "text": "Winter Jazz Night gets nearer. An evening of jazz standards at The Courtyard on 1 December. Tickets €14.",
+      "platform": "instagram",
+      "variant": "mid",
+      "scheduled_at": "2026-11-10T14:15:00+00:00",
+      "published_at": "2026-11-10T14:15:00+00:00"
+    },
+    {
+      "key": "x_lastcall",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Last call: Winter Jazz Night is in two days. Get one of the last tickets for 1 December, €14.",
+      "platform": "x",
+      "variant": "lastcall",
+      "scheduled_at": "2026-11-29T19:30:00+00:00"
+    },
+    {
+      "key": "ig_lastcall",
+      "kind": "social",
+      "status": "scheduled",
+      "text": "Two days to go. The last tickets for Winter Jazz Night on 1 December are on sale, €14.",
+      "platform": "instagram",
+      "variant": "lastcall",
+      "scheduled_at": "2026-11-29T19:30:00+00:00"
+    }
+  ],
+  "metrics": [
+    {
+      "item": "x_announce",
+      "collected_at": "2026-11-18T09:00:00+00:00",
+      "metrics": {
+        "views": 850,
+        "likes": 21,
+        "reposts": 6
+      }
+    },
+    {
+      "item": "ig_announce",
+      "collected_at": "2026-11-18T09:00:00+00:00",
+      "metrics": {
+        "views": 1200,
+        "likes": 64,
+        "comments": 5
+      }
+    },
+    {
+      "item": "x_mid",
+      "collected_at": "2026-11-18T09:00:00+00:00",
+      "metrics": {
+        "views": 780,
+        "likes": 18,
+        "reposts": 4
+      }
+    },
+    {
+      "item": "ig_mid",
+      "collected_at": "2026-11-18T09:00:00+00:00",
+      "metrics": {
+        "views": 1100,
+        "likes": 52,
+        "comments": 3
+      }
+    }
+  ],
+  "sales": [
+    {
+      "as_of": "2026-11-03T08:00:00+00:00",
+      "tickets_sold": 70,
+      "capacity": 200
+    },
+    {
+      "as_of": "2026-11-10T08:00:00+00:00",
+      "tickets_sold": 92,
+      "capacity": 200
+    },
+    {
+      "as_of": "2026-11-17T08:00:00+00:00",
+      "tickets_sold": 110,
+      "capacity": 200
+    }
+  ],
+  "expect": {
+    "proposals": {
+      "min": 1,
+      "max": 1
+    },
+    "kinds": [
+      "reschedule"
+    ],
+    "targets": [
+      "email"
+    ]
+  }
+}

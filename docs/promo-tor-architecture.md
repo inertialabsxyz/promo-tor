@@ -150,9 +150,14 @@ Alembic migration and updates this document in the same PR.
 ### 3.2 Import rules
 
 - `agent/` imports only `agent/`, `metrics/` read functions, `proposals/` (`create` only),
-  `promokit/`, `audit/`, `observability`, `schemas/`, `db/`, `config`, `clock`. It never
+  `promokit/`, `audit/`, `observability`, `schemas/`, `db/`, `config`, `clock`, and three things
+  that hold no operation: `runtime` (the `Runtime` type), `auth` (the `Actor` type, for audit
+  entries) and `api/errors` (the exception types a refused tool call raises). It never
   imports `approvals/`,
-  `scheduler/`, `publisher/` or `channels/`. A test enforces this (EV-11).
+  `scheduler/`, `publisher/` or `channels/` — nor `campaigns/`, `events/` or `hosting/`. A test
+  enforces this (EV-11). `agent/triggers.py` imports `agent/runner.py` inside `run_due`, not at
+  the top of the module: `events/`, `publisher/` and `metrics/` import `triggers` for `enqueue`,
+  and must not pull in the runner and its tools with it.
 - `channels/*` never import `approvals/`, `scheduler/` or `publisher/`.
 - Only `publisher/pipeline.py` calls `ChannelAdapter.publish`.
 
@@ -606,10 +611,15 @@ when the adapter is built (requirements §9). Checked for X and for Instagram on
 ### 14.1 Metrics
 
 - **Sales.** `POST /events/{host_event_ref}/sales` with `tickets_sold`, `capacity`, `as_of`
-  → a `sales_snapshots` row.
+  → a `sales_snapshots` row. An event the organisation does not have is a `404`. A report whose
+  `as_of` is not later than the latest stored one is stored, but raises no trigger.
 - **Channels.** `collect_due` calls `fetch_metrics` for each published item every
-  `Settings.metrics_refresh_seconds`, for `Settings.metrics_window_days` after publishing.
-- Stored metrics are aggregate integers. A payload with any other shape is rejected (EV-10).
+  `Settings.metrics_refresh_seconds`, for `Settings.metrics_window_days` after publishing. An
+  adapter that fails or has no metrics is skipped; the other items are still collected.
+- Stored metrics are aggregate integers. A payload with any other shape is rejected (EV-10): a
+  sales report by the request schema, and a channel sample by `metrics.service.aggregate_integers`
+  — a flat mapping of names to non-negative integers. A sample that has one value of any other
+  kind is refused whole; its valid counts are not kept, and its values are not logged.
 
 ### 14.2 Triggers
 
@@ -618,11 +628,25 @@ pending run per campaign and trigger type exists at a time.
 
 | Trigger | When |
 |---|---|
-| `scheduled` | every `Settings.agent_run_interval_seconds` per active campaign |
+| `scheduled` | every `Settings.agent_run_interval_seconds` per live campaign |
 | `post_published` | `Settings.agent_post_review_delay_seconds` after an item is published |
 | `sales_milestone` | a sales snapshot crosses a threshold in `Settings.agent_sales_milestones` |
 | `sold_out` | the event becomes `sold_out` |
 | `publish_failed` | an item fails |
+
+- A campaign is **live** while it is `active`, its event is not `cancelled`, and the event's date
+  has not passed. `run_due` keeps one pending `scheduled` run for each live campaign: the first
+  one interval after the campaign was created, each later one an interval after the one before
+  it, and never in the past — so after downtime a campaign gets one run, not one for each
+  missed day.
+- A `sales_milestone` trigger is raised when a report takes the fraction sold from below a
+  threshold to that threshold or above it, for an `active` event.
+- `run_due` starts the pending run that has waited longest. A run of a campaign that was
+  cancelled after the trigger was queued ends `ok` without a model call. A run left `running`
+  for more than two time limits was lost with its worker, and is closed as `timeout`, with the
+  `agent.run` audit entry that its runner did not write.
+- With `Settings.agent_enabled` false, `enqueue` adds no row and `run_due` does nothing. Runs
+  that are already pending stay pending.
 
 ### 14.3 A run
 
@@ -633,24 +657,59 @@ pending run per campaign and trigger type exists at a time.
 - **Write tools:** `regenerate_content(asset, tweak_hint)` — calls promo-kit and returns
   candidate content without saving it; `create_proposal(...)`.
 - There are no other tools. The dispatcher is the agent's entire capability surface (EV-11).
+  A call to a tool that does not exist, or with arguments the tool does not have, is answered
+  with an error result and does nothing.
+- **Scope.** Every tool works on the campaign of the agent run. No tool takes a campaign ID, and
+  an item ID of a different campaign is "not found".
+- **Candidates.** `regenerate_content` gives each piece of content promo-kit returned a
+  `candidate_id` that is valid for this run only. `create_proposal` takes a `candidate_id`, never
+  content: the agent chooses between what promo-kit wrote and cannot write copy itself (D9).
+  `asset` is `social`, `email` or `landing`; the poster is not proposed for.
+- **Transactions.** Each tool call runs in its own short transaction, so a run holds no lock
+  while the model is called. A refused call leaves nothing behind.
+- **Prompt.** The system prompt gives the agent's role and limits, says that no proposal is a
+  correct result, describes the four kinds and the sold-out instruction (FR-19), and ends with
+  the organisation's most recent rejection reasons. `get_proposal_history` returns the same
+  reasons. The opening message names the campaign, the time and the trigger.
 - **Bounds (NFR-8):** a maximum number of turns, a token budget and a wall-clock limit, all
   from `Settings`. Exceeding one ends the run with status `timeout` or `budget`. Any exception
-  ends it with `error`. None of these affects the publish pipeline (EV-14).
+  ends it with `error`. None of these affects the publish pipeline (EV-14). The turn limit and
+  the token budget end a run as `budget`; the time limit, as `timeout`. The token count is
+  input plus output over all turns, cached input included. When a response takes the run over
+  the budget, the tools it asked for are not run.
+- **Record.** The run's row gets the status, the model, the tokens and — if both prices in
+  `Settings` are set — the cost. Every run writes one `agent.run` audit entry whose actor is the
+  agent run. An error message is passed through the log redaction before it is stored.
 - `AnthropicAgentModel` is the production implementation; the model name is
-  `Settings.agent_model`. Tests use a scripted fake.
+  `Settings.agent_model`. Tests use a scripted fake. It calls the Messages API through the
+  Anthropic SDK with the tools as client tools, and returns the response's content blocks —
+  thinking blocks included — for the runner to send back unchanged on the next turn. It sends no
+  thinking, effort or sampling setting, so each model runs at its defaults. A `refusal` stop
+  reason ends the run with `error`. Without `Settings.anthropic_api_key` the model cannot be
+  built, and the run ends with `error`.
 
 ### 14.4 Proposals
 
 - **Create.** Records the kind, target, proposed content and hash, proposed slot, rationale,
   evidence, and a snapshot of what it was based on: `base_version_id`, `base_scheduled_at`,
   `facts_version`, `event_status`. Refused if the campaign already has
-  `Settings.agent_max_open_proposals` open, or if the target is published.
+  `Settings.agent_max_open_proposals` open, or if the target is published. Also refused: a
+  campaign that is not `active`; a slot in the past; content of the wrong shape, or that the
+  channel's `validate` refuses; a rewrite identical to the current content; a pause of an item
+  that is not `approved` or `scheduled`. A `new_post` is a social post: it has a platform, content
+  and a slot, and no target. The other kinds have a target; only a `rewrite` has content, and
+  only a `reschedule` has a slot. `poster_sha256` and `template_version` are set by promo-tor, as
+  for an edit (§5).
 - **Fresh** means: status `open`; the proposed slot has not passed; the target's current
   version and slot equal the snapshot; the event's `facts_version` and `status` equal the
   snapshot; the event is not `cancelled`; the target is neither published nor `cancelled`;
   the proposal was created after the campaign's `kill_switch_at`, if that is set. The kill
   switch (FR-12) sets `kill_switch_at`, so it also expires proposals that have no target yet.
-- **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`.
+- **Expire.** `expire_stale` marks open proposals that are no longer fresh as `expired`, with
+  an `expire_reason`: `slot_passed`, `base_content_changed`, `base_slot_changed`, `facts_changed`,
+  `event_cancelled`, `event_sold_out`, `kill_switch`, `target_cancelled` or `target_published`.
+  A slot has passed when it is before the clock's time; a proposal can still be accepted at its
+  slot.
 - **Accept.** In one transaction: lock the event row, then re-check freshness (`409` if stale,
   EV-13). The lock matters for `new_post`, which has no existing item row to serialise it
   against a concurrent event change. Then
@@ -660,11 +719,17 @@ pending run per campaign and trigger type exists at a time.
   The body may carry edited `content`; it must carry the `content_hash` of what is being
   accepted. The approval is recorded for the acting user against that hash (EV-12), through
   `approvals.approve` with the proposal's `facts_version` and `allow_sold_out=True`: acceptance
-  is the only approval a `sold_out` event still takes (§5).
+  is the only approval a `sold_out` event still takes (§5). Without `content_hash` the call is
+  a `400`; with a hash that is not the hash of what is being accepted, a `409` — as for approve.
+  A `reschedule` or a `pause` carries no content: it records no approval, and a call that sends
+  `content` or `content_hash` for one is a `400`. A proposal that is not `open` is a `409`. On
+  acceptance the proposal's `target_item_id` is set to the item the acceptance made or changed,
+  so the caller of a `new_post` learns the new item's ID.
 - **Reject.** Stores an optional reason, which later runs for the organisation can read.
 - **Sold-out (FR-19).** The `sold_out` trigger asks for a replacement for each paused
   `lastcall` item: a `new_post` proposal with `replaces_item_id` set. Accepting it cancels the
-  paused original.
+  paused original. If the original was published in the meantime (staff resumed it), accept is
+  a `409` and nothing is added: a replacement would be a second post.
 
 ### 14.5 Evals
 
@@ -682,6 +747,10 @@ The evals follow the template's convention: pytest over a golden set, kept out o
 - **Model comparison.** `make test-eval` runs the set once per model named in the
   `EVAL_MODELS` environment variable (comma-separated; default `Settings.agent_model`) and
   writes a summary per model: scenarios passed, tokens, cost and latency.
+- **What is not a real-model test.** `make check` covers the golden files, the checks and the
+  summary without a model (`tests/unit/test_eval_golden.py`), and seeds each scenario and runs it
+  with the scripted fake (`tests/integration/test_eval_scenarios.py`), so an eval can fail only
+  because of what the model chose. `tests/eval/README.md` describes each check.
 - **Gate.** `make test-eval` needs `PROMOTOR_ANTHROPIC_API_KEY`; without it the eval tests are skipped
   with a clear message. `make test` and `make check` run `tests/unit`, `tests/integration` and
   `tests/invariants` only.
@@ -921,3 +990,29 @@ These go beyond what the requirements state. Each is built as described unless c
     not say how it counts them. Meta also documents a width from 320 to 1,440 pixels;
     Instagram scales an image outside that range, so it is not a constraint here. The
     `impressions` insight is deprecated for new media; `views` is collected instead.
+40. **A campaign is reviewed on a schedule only while it is live** (§14.2): `active`, its event
+    not cancelled, and the event's date not passed. FR-16 says "per active campaign"; a campaign
+    stays `active` after its event, and a daily model call for an event that is over has nothing
+    to propose. An event without a date is reviewed until it is cancelled.
+41. **A proposal's content is a promo-kit candidate, by construction** (§14.3). The agent's
+    `create_proposal` tool takes the ID of a candidate that `regenerate_content` returned in the
+    same run, not content. D9 says new or rewritten content "is produced by promo-kit's
+    regenerate endpoint"; this makes it a rule of the tool and not only of the prompt.
+42. **The turn limit ends a run as `budget`** (§14.3). The requirements name a time limit and a
+    token/cost budget; `agent_max_turns` is treated as part of the budget.
+43. **No refusal fallback, and no thinking or effort setting, for the agent's model** (§14.3).
+    Each model runs at its defaults, so the eval comparison is of the models as they are. A
+    request the model declines ends the run with `error`; nothing is retried on a second model.
+44. **`expire_stale` and `collect_due` do their work on the worker's tick** (§14.1, §14.4). A
+    stale proposal is refused by accept at once, but its status changes to `expired` — and the
+    host is told — on the next tick, at most `worker_tick_seconds` later.
+45. **A replacement is refused once the item it replaces was published** (§14.4). FR-19 says
+    only that accepting the replacement cancels the paused original.
+46. **Accepting sets the proposal's `target_item_id`** to the resulting item (§14.4). The
+    response schema has no other field for the item a `new_post` created.
+47. **A rewrite or a reschedule can target any unpublished item**, a draft or a failed one
+    included (§14.4). FR-17 says "a scheduled, unpublished item" for a reschedule; a failed item
+    whose approval is still valid is the case a reschedule is most useful for (§6). A slot on a
+    draft is not an approval: the item still needs one before it publishes (EV-1).
+48. **The audit entry of a rejection does not hold the reason.** The reason is free text from
+    staff; it is stored on the proposal, where the agent's later runs read it (FR-18).

@@ -164,3 +164,6 @@ cython_debug/
 
 # Claude local settings (personal, per-clone — not shared via the template)
 .claude/settings.local.json
+
+# Agent eval results (make test-eval): written on each run, not committed
+tests/eval/results/

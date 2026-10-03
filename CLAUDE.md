@@ -12,7 +12,9 @@ any other host.
 
 **Status:** Phases A.1 (foundation), A.2 (scheduler and publish pipeline, with the fake
 channel), A.3 (landing page and poster hosting), A.4 (email, with the encrypted connection
-store), A.5 (X, with the shared OAuth helpers and token refresh) and A.6 (Instagram) built; later phases are stubs. Spec: `docs/promo-tor-requirements.md` (what and why) and
+store), A.5 (X, with the shared OAuth helpers and token refresh), A.6 (Instagram) and A.7 (campaign
+agent: metrics intake, triggers and runs, proposals and review, agent evals) built; A.8
+(integration) is next. Spec: `docs/promo-tor-requirements.md` (what and why) and
 `docs/promo-tor-architecture.md` (stack, data model, API contract). Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)
