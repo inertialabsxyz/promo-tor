@@ -884,8 +884,8 @@ These go beyond what the requirements state. Each is built as described unless c
     idempotency key. The container ID is saved before the publish call, and every later attempt
     reads the container's status first. `FINISHED`: publish it. `IN_PROGRESS`: read the status
     up to five times, two seconds apart, then try again on the next tick. `PUBLISHED`: never
-    publish it again. `EXPIRED` (24 hours, or Instagram no longer has it): forget it, and the
-    next attempt makes a new one. `ERROR`: forget it and fail the item with `channel_error`. A
+    publish it again. `EXPIRED` (24 hours, or Instagram no longer has it): look for its post
+    first (item 35); if there is none, forget it, and the next attempt makes a new one. `ERROR`: forget it and fail the item with `channel_error`. A
     create whose answer was lost leaves an unpublished container at Instagram — a container is
     not a post — rather than risk a second post.
 35. **A published container's post is found by its caption.** No documented call gives the media

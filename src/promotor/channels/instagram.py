@@ -287,7 +287,11 @@ class InstagramAdapter:
         status, _ = await self._container_status(request.organisation_id, token, str(container_id))
         if status == PUBLISHED:
             return await self._find_published(request, token, ig_id, checkpoint)
-        if status in (IN_PROGRESS, FINISHED, ERROR, EXPIRED):
+        if status == EXPIRED:
+            # Instagram also answers this way for a container it can no longer show. Before
+            # `publish` replaces the container, make sure that it did not become a post.
+            return await self._find(request, token, ig_id, checkpoint)
+        if status in (IN_PROGRESS, FINISHED, ERROR):
             # Not published. `publish` continues from the container, or replaces it.
             return None
         # An unknown status: neither confirm a post nor risk a second one.
@@ -423,9 +427,19 @@ class InstagramAdapter:
     async def _find_published(
         self, request: PublishRequest, token: str, ig_id: str, checkpoint: Checkpoint
     ) -> PublishResult:
-        """The post a published container made: the account's media with the approved caption,
-        created since the first attempt. The answer to the publish call was lost, and Instagram
-        does not say which post a container became."""
+        """The post a published container made. The answer to the publish call was lost, and
+        Instagram does not say which post a container became."""
+        found = await self._find(request, token, ig_id, checkpoint)
+        if found is None:
+            # Published, but not listed yet: neither record a post without its ID nor make
+            # another.
+            raise TransientError("instagram published the container but does not list the post yet")
+        return found
+
+    async def _find(
+        self, request: PublishRequest, token: str, ig_id: str, checkpoint: Checkpoint
+    ) -> PublishResult | None:
+        """The account's media with the approved caption, created since the first attempt."""
         params = {"fields": "id,caption,permalink,timestamp", "limit": str(_SEARCH_PAGE_SIZE)}
         since = _since(checkpoint.data.get(ATTEMPTED_AT))
         if since is not None:
@@ -451,8 +465,7 @@ class InstagramAdapter:
             return PublishResult(
                 ref=media_id, url=permalink if isinstance(permalink, str) else None
             )
-        # Published, but not listed yet: neither record a post without its ID nor make another.
-        raise TransientError("instagram published the container but does not list the post yet")
+        return None
 
     async def _result(self, organisation_id: uuid.UUID, token: str, media_id: str) -> PublishResult:
         """The published post with its permalink (FR-11). The post is published whether or not

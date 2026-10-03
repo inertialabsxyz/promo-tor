@@ -370,3 +370,24 @@ async def test_two_workers_recovering_the_same_post_publish_it_once(
     await tick(other)
     await _assert_posted_once(client, org, rt, instagram, post)
     assert len(instagram.containers) == 1
+
+
+async def test_a_published_container_instagram_no_longer_shows_is_not_replaced(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    instagram: FakeInstagram,
+    post: dict[str, Any],
+    clock: FakeClock,
+) -> None:
+    """Instagram answers "no such object" for a container it cannot show. That must not be
+    read as "never published": the post is looked for before a new container is made."""
+    instagram.time_out(PUBLISH, applied=True)
+    await tick(rt)
+    instagram.containers.clear()
+
+    _past_timeout(rt, clock)
+    await _assert_posted_once(client, org, rt, instagram, post)
+    assert len(instagram.of(CREATE)) == 1
+    assert len(instagram.of(PUBLISH)) == 1
+    assert _api_calls(instagram)[-2:] == [STATUS, LIST]
