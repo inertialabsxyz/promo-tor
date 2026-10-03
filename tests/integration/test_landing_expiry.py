@@ -5,6 +5,7 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr
 from tests.conftest import SignedPost
 from tests.fakes.asset_store import FakeAssetStore
 from tests.fakes.clock import FakeClock
@@ -22,6 +23,7 @@ from tests.scheduling import audit_actions
 from promotor import hashing, worker
 from promotor.config import Settings
 from promotor.hosting import expiry, landing
+from promotor.hosting.store import R2AssetStore
 from promotor.publisher import pipeline
 from promotor.runtime import Runtime
 from promotor.schemas.enums import LandingExpiryAction
@@ -322,6 +324,41 @@ async def test_a_store_failure_does_not_block_the_cancellation_and_the_next_tick
     await worker.wait_for_background()
     assert "This event has been cancelled." in store.text(key)
     assert len(await hosted_assets(rt, "cancelled_page")) == 1
+
+
+async def test_a_misconfigured_store_does_not_block_the_cancellation(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    clock: FakeClock,
+    store: FakeAssetStore,
+    signed_post: SignedPost,
+) -> None:
+    await publish_landing(client, org, rt, campaign)
+    key = page_key(campaign)
+    email = await approve(client, org, find_item(campaign, "email"))
+
+    # The real store, with an endpoint the S3 client refuses before it makes any call.
+    rt.asset_store_override = R2AssetStore(
+        rt.settings.model_copy(
+            update={
+                "asset_store_endpoint": "acct.r2.example.com",
+                "asset_store_bucket": "promo",
+                "asset_store_access_key": SecretStr("made-up-access-key"),
+                "asset_store_secret_key": SecretStr("made-up-secret-key"),
+            }
+        )
+    )
+    response = await signed_post(CHANGES, {"delivery_id": "d-1", "type": "cancelled"})
+    assert response.status_code == 200, response.text
+    assert response.json()["event_status"] == "cancelled"
+    assert (await get_item(client, org, email["id"]))["status"] == "cancelled"
+
+    # Once the setting is put right, the next tick replaces the page.
+    rt.asset_store_override = store
+    await expiry.expire_due(rt, clock.now())
+    assert "This event has been cancelled." in store.text(key)
 
 
 async def test_a_cancelled_page_is_removed_at_expiry_when_pages_are_removed(

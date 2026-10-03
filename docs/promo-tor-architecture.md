@@ -495,8 +495,9 @@ class ChannelAdapter(Protocol):
   `get(key)`, `public_url(key)`. `R2AssetStore` uses the S3 API; tests use an in-memory store.
   `get` returns the object's bytes (or nothing); the landing channel's `reconcile` needs it. A
   failed call raises `AssetStoreError`, which the landing channel treats as a `TransientError`;
-  a missing hosting setting raises `AssetStoreNotConfigured` on the first call that needs it —
-  a `PermanentError` (`channel_error`) — so a deployment without hosting still starts.
+  a missing hosting setting, or an endpoint the S3 client refuses, raises
+  `AssetStoreNotConfigured` (an `AssetStoreError`) on the first call that needs it — a
+  `PermanentError` (`channel_error`) — so a deployment without hosting still starts.
 - **Keys.** Posters `posters/<sha256>.png` and `.jpg`, where `<sha256>` is the hash of the
   stored poster. Landing pages `events/<slug>-<short id>/index.html`: the slug is the event
   title in lower-case ASCII, the short ID the first eight hex digits of the campaign ID. Public

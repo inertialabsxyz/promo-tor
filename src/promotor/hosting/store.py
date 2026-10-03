@@ -113,25 +113,34 @@ class R2AssetStore:
             secret_key = self.settings.asset_store_secret_key
             if access_key is None or secret_key is None:
                 raise AssetStoreNotConfigured("the asset store access key or secret key is not set")
-            self._client = boto3.client(
-                "s3",
-                endpoint_url=self._setting("asset_store_endpoint"),
-                aws_access_key_id=access_key.get_secret_value(),
-                aws_secret_access_key=secret_key.get_secret_value(),
-                # R2 has one region, named "auto"; other S3-compatible stores ignore it.
-                region_name="auto",
-                config=Config(
-                    signature_version="s3v4",
-                    s3={"addressing_style": "path"},
-                    connect_timeout=5,
-                    read_timeout=30,
-                    retries={"max_attempts": 2, "mode": "standard"},
-                    # botocore's default trailing checksums are an AWS extension that other
-                    # S3-compatible stores reject.
-                    request_checksum_calculation="when_required",
-                    response_checksum_validation="when_required",
-                ),
-            )
+            endpoint = self._setting("asset_store_endpoint")
+            try:
+                self._client = boto3.client(
+                    "s3",
+                    endpoint_url=endpoint,
+                    aws_access_key_id=access_key.get_secret_value(),
+                    aws_secret_access_key=secret_key.get_secret_value(),
+                    # R2 has one region, named "auto"; other S3-compatible stores ignore it.
+                    region_name="auto",
+                    config=Config(
+                        signature_version="s3v4",
+                        s3={"addressing_style": "path"},
+                        connect_timeout=5,
+                        read_timeout=30,
+                        retries={"max_attempts": 2, "mode": "standard"},
+                        # botocore's default trailing checksums are an AWS extension that other
+                        # S3-compatible stores reject.
+                        request_checksum_calculation="when_required",
+                        response_checksum_validation="when_required",
+                    ),
+                )
+            except (ValueError, BotoCoreError) as exc:
+                # The S3 client refuses an endpoint that is not a URL (one with no scheme, say)
+                # before it makes any call. Callers that carry on when the store fails — event
+                # cancellation (EV-5) — only know `AssetStoreError`.
+                raise AssetStoreNotConfigured(
+                    "PROMOTOR_ASSET_STORE_ENDPOINT is not a URL the S3 client accepts"
+                ) from exc
         return self._client
 
     async def _call(self, fn: Callable[["S3Client"], T]) -> T:

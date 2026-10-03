@@ -147,6 +147,32 @@ async def test_a_missing_setting_is_reported_by_the_first_call_that_needs_it(mis
         store.public_url("posters/abc.png")
 
 
+@pytest.mark.parametrize("endpoint", ["acct.r2.example.com", "https://", "not a url"])
+async def test_a_malformed_endpoint_is_reported_as_not_configured(endpoint: str) -> None:
+    # A caller that carries on when the store fails — event cancellation (EV-5) — only knows
+    # `AssetStoreError`: a setting the S3 client refuses must not escape as anything else.
+    store = build_asset_store(
+        _settings(
+            asset_store_endpoint=endpoint,
+            asset_store_bucket="promo",
+            asset_store_access_key=ACCESS_KEY,
+            asset_store_secret_key=SECRET_KEY,
+            asset_public_base_url="https://assets.example",
+        )
+    )
+    for call in (
+        store.put("posters/abc.png", b"png", "image/png"),
+        store.exists("posters/abc.png"),
+        store.get("posters/abc.png"),
+        store.delete("posters/abc.png"),
+    ):
+        with pytest.raises(
+            AssetStoreNotConfigured, match="PROMOTOR_ASSET_STORE_ENDPOINT"
+        ) as raised:
+            await call
+        assert SECRET_KEY not in str(raised.value)
+
+
 async def test_the_in_memory_store_behaves_like_the_real_one() -> None:
     store: AssetStore = FakeAssetStore()
     assert await store.get("a") is None
