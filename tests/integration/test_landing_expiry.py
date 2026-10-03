@@ -361,6 +361,76 @@ async def test_a_misconfigured_store_does_not_block_the_cancellation(
     assert "This event has been cancelled." in store.text(key)
 
 
+class _CancelledDuringUpload(FakeAssetStore):
+    """A store whose first upload of a page is overtaken by the event's cancellation: the host's
+    notification arrives after the page was recorded and before the upload has landed."""
+
+    def __init__(self, signed_post: SignedPost) -> None:
+        super().__init__()
+        self.signed_post = signed_post
+        self.cancellation: httpx.Response | None = None
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        if key.startswith("events/") and self.cancellation is None:
+            self.cancellation = await self.signed_post(
+                CHANGES, {"delivery_id": "d-1", "type": "cancelled"}
+            )
+        await super().put(key, data, content_type)
+
+
+async def test_a_page_whose_upload_lands_during_the_cancellation_is_still_replaced(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    clock: FakeClock,
+    signed_post: SignedPost,
+) -> None:
+    store = _CancelledDuringUpload(signed_post)
+    rt.asset_store_override = store
+    key = page_key(campaign)
+    item = await publish_landing(client, org, rt, campaign)
+    assert store.cancellation is not None and store.cancellation.status_code == 200
+    # The cancellation found a recorded page with nothing uploaded yet; the upload then landed.
+    assert key in store.objects
+    assert "This event has been cancelled." not in store.text(key)
+    # The page is public, so its record must still say so (architecture §12) ...
+    assert [page.removed_at for page in await hosted_assets(rt, "landing")] == [None]
+
+    # ... and the next tick replaces it (FR-6).
+    clock.advance(30)
+    await expiry.expire_due(rt, clock.now())
+    assert "This event has been cancelled." in store.text(key)
+    assert item["content"]["body_html"] not in store.text(key)
+    assert len(await hosted_assets(rt, "cancelled_page")) == 1
+    assert [page.removed_at for page in await hosted_assets(rt, "landing")] == [clock.now()]
+
+
+async def test_a_recorded_page_whose_upload_failed_is_retired_once_its_item_is_settled(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    clock: FakeClock,
+    store: FakeAssetStore,
+    signed_post: SignedPost,
+) -> None:
+    # The upload fails, so the item is back to `scheduled` with its page recorded. Cancelling
+    # the event cancels the item: no upload can follow, and the record is retired at once.
+    key = page_key(campaign)
+    store.refused_keys.add(key)
+    approved = await approve(client, org, find_item(campaign, "landing"))
+    await pipeline.run_due(rt, clock.now())
+    assert (await get_item(client, org, approved["id"]))["status"] == "scheduled"
+    assert [page.removed_at for page in await hosted_assets(rt, "landing")] == [None]
+
+    response = await signed_post(CHANGES, {"delivery_id": "d-1", "type": "cancelled"})
+    assert response.status_code == 200, response.text
+    assert (await get_item(client, org, approved["id"]))["status"] == "cancelled"
+    assert [page.removed_at for page in await hosted_assets(rt, "landing")] == [clock.now()]
+    assert key not in store.objects and await hosted_assets(rt, "cancelled_page") == []
+
+
 async def test_a_cancelled_page_is_removed_at_expiry_when_pages_are_removed(
     client: httpx.AsyncClient,
     org: Org,

@@ -23,12 +23,17 @@ from promotor import hashing
 from promotor.audit import service as audit
 from promotor.auth import SYSTEM_ACTOR
 from promotor.config import Settings
-from promotor.db.models import Campaign, Event, HostedAsset
+from promotor.db.models import Campaign, CampaignItem, Event, HostedAsset
 from promotor.db.session import session_scope
 from promotor.hosting import landing
 from promotor.hosting.store import AssetStoreError
 from promotor.runtime import Runtime
-from promotor.schemas.enums import EventStatus, HostedAssetKind, LandingExpiryAction
+from promotor.schemas.enums import (
+    EventStatus,
+    HostedAssetKind,
+    ItemStatus,
+    LandingExpiryAction,
+)
 
 log = structlog.get_logger(__name__)
 
@@ -140,6 +145,11 @@ async def _replace(
 ) -> None:
     """Put an "event has ended" or "cancelled" page where the landing page was."""
     if not await rt.asset_store.exists(page.key):
+        if await _upload_may_follow(session, page):
+            # The page was recorded a moment ago and its upload may still land. The record
+            # stays, so the next tick finds the page if it does.
+            log.info("landing_upload_pending", campaign_id=str(campaign.id), key=page.key)
+            return
         # The page was recorded but its upload never went through: there is nothing to replace.
         page.removed_at = now
         log.info("landing_never_uploaded", campaign_id=str(campaign.id), key=page.key)
@@ -166,6 +176,17 @@ async def _replace(
     session.add(replacement)
     await _audit(session, page, campaign, "landing.replaced", now, replaced_with=kind.value)
     log.info("landing_replaced", campaign_id=str(campaign.id), key=page.key, kind=kind.value)
+
+
+async def _upload_may_follow(session: AsyncSession, page: HostedAsset) -> bool:
+    """Whether the page's item is being published right now. The landing channel records a page
+    before it uploads it, and uploads only while the pipeline holds the item as `publishing`."""
+    if page.item_id is None:
+        return False
+    status = await session.scalar(
+        select(CampaignItem.status).where(CampaignItem.id == page.item_id)
+    )
+    return status == ItemStatus.PUBLISHING
 
 
 async def _remove(

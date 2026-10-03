@@ -531,7 +531,8 @@ class ChannelAdapter(Protocol):
   and the event's current `eventDate`, so a postponed event keeps its page; an event with no
   date keeps its page until it is cancelled. The landing row gets `removed_at`, and the
   replacement is a new `ended_page` row with the same key. A page that was recorded but never
-  uploaded is not replaced. Each change is audited (`landing.replaced`, `landing.removed`).
+  uploaded is not replaced — unless its item is still `publishing`: the upload may yet land,
+  so the record is kept for the next tick. Each change is audited (`landing.replaced`, `landing.removed`).
 - **Cancellation.** A cancelled event's page is replaced with a "cancelled" page immediately,
   inside the cancellation (`replace_with_cancelled`). If the store cannot be reached, the
   cancellation still goes through (EV-5) and `expire_due` replaces the page on its next tick.
