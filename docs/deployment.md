@@ -15,7 +15,7 @@ promo-tor is one container image that you run as two processes (architecture §1
 
 | Process | Command | Notes |
 |---|---|---|
-| **api** | the image's default command (`uvicorn promotor.api.app:create_app --factory --host 0.0.0.0 --port 8000`) | Serves the public API on port 8000. |
+| **api** | the image's default command (`uvicorn promotor.api.app:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log`) | Serves the public API on port 8000. |
 | **worker** | `python -m promotor.worker` | Publishes the due items, sends the host webhooks, refreshes the tokens, collects the metrics and runs the campaign agent. |
 | **migration step** | `alembic upgrade head` | Run it one time for each release, before the two processes start. |
 

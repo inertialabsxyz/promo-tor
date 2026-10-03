@@ -93,7 +93,7 @@ them all.
 
 Keys and tokens are stored encrypted (`PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS`) and are never
 returned. The worker refreshes the tokens. `GET /v1/connections` shows the status of each
-connection; an expired connection fails only the items of that channel, with the status
+connection; an expired connection fails only the items of that channel, with the failure code
 `connection_expired`.
 
 The **campaign agent** is off by default. `PROMOTOR_AGENT_ENABLED=true` and
