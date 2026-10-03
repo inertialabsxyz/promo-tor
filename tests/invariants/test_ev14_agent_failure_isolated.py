@@ -27,11 +27,13 @@ from promotor.runtime import Runtime
 from promotor.schemas.enums import AgentTrigger
 
 READ = [("get_campaign", {})]
+# Long enough for a slow machine to start the run before the limit ends it.
+RUN_TIMEOUT = 3
 
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    return agent_on(settings, agent_run_timeout_seconds=1)
+    return agent_on(settings, agent_run_timeout_seconds=RUN_TIMEOUT)
 
 
 async def _due_item_and_due_run(
@@ -49,6 +51,14 @@ async def _tick_publishes_before_the_agent_ends(
     await worker.tick(rt, rt.clock.now())
     assert (await get_item(client, org, item["id"]))["status"] == "published"
     assert len(fake_channel(rt).posts) == 1
+
+
+async def _run_reached_the_model(rt: Runtime) -> None:
+    """Wait until the background run has called the model. No fixed sleep: the run is
+    `running` from before its first model call until its time limit."""
+    model = rt.agent_model_override
+    assert isinstance(model, FakeAgentModel)
+    await asyncio.wait_for(model.called.wait(), timeout=RUN_TIMEOUT)
 
 
 async def _the_run(rt: Runtime) -> Any:
@@ -83,8 +93,8 @@ async def test_a_model_that_hangs_does_not_delay_a_due_publish(
     started = time.monotonic()
     await _tick_publishes_before_the_agent_ends(client, org, rt, item)
     # The tick did not wait for the run's time limit, and the run is still going.
-    assert time.monotonic() - started < 0.9
-    await asyncio.sleep(0.1)
+    assert time.monotonic() - started < RUN_TIMEOUT
+    await _run_reached_the_model(rt)
     assert (await _the_run(rt)).status == "running"
 
     await worker.wait_for_background()
@@ -99,7 +109,7 @@ async def test_the_next_tick_publishes_while_a_run_still_hangs(
     rt.agent_model_override = FakeAgentModel(hang=True)
     await add_run(rt, campaign["id"], AgentTrigger.SALES_MILESTONE)
     await worker.tick(rt, rt.clock.now())
-    await asyncio.sleep(0.05)
+    await _run_reached_the_model(rt)
     assert (await _the_run(rt)).status == "running"
 
     item = await approve_and_publish_now(client, org, find_item(campaign, "email"))

@@ -41,6 +41,8 @@ class FakeAgentModel:
     # Never answer: the run must be stopped by its time limit.
     hang: bool = False
     requests: list[Request] = field(default_factory=list)
+    # Set when `respond` is first entered: a test waits on it instead of sleeping.
+    called: asyncio.Event = field(default_factory=asyncio.Event)
     _calls: int = 0
 
     async def respond(
@@ -52,6 +54,7 @@ class FakeAgentModel:
         max_tokens: int,
     ) -> ModelTurn:
         self.requests.append(Request(system, list(messages), list(tools), max_tokens))
+        self.called.set()
         if self.hang:
             await asyncio.Event().wait()
         step: Any = self.script.pop(0) if self.script else "Done."
