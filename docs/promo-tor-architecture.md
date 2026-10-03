@@ -280,7 +280,8 @@ The OAuth callback carries neither: the platform's redirect is tied to the organ
 
 **Errors.** `{ "error": "<code>", "details": ... }` with: `400` validation (never `422`),
 `401` bad or missing key or signature, `404` not found in this organisation, `409` state or
-hash conflict, `501` not yet implemented, `502` promo-kit unreachable. Validation details give
+hash conflict, `501` not yet implemented, `502` promo-kit unreachable (or, in the OAuth callback,
+the platform). Validation details give
 the location, message and type of each error and never echo the request's values (EV-9).
 
 | Method and path | Purpose | Phase |
@@ -484,7 +485,7 @@ class ChannelAdapter(Protocol):
 | `fake` (A.2) | records every call in memory; can be told to fail, time out, or succeed without returning | configurable | by idempotency key | scripted |
 | `landing` (A.3) | upload poster, render HTML, upload page (§12) | sanitised HTML, JSON-LD present | object exists with the expected hash | none |
 | `email` (A.4) | Resend: create a broadcast for the audience ID (Resend's `segment_id`), then send it | subject and body present, unsubscribe placeholder present | broadcast ID in the checkpoint; read its status | whole-broadcast counts from `GET /emails/metrics` (see §19) |
-| `x` (A.5) | `POST /2/tweets`, OAuth 2.0 user context | ≤ 280 weighted characters | search the account's recent posts for the text | public metrics |
+| `x` (A.5) | `POST /2/tweets`, OAuth 2.0 user context; the body is the approved text only | text present, ≤ 280 weighted characters | the first attempt's time is in the checkpoint; look for the text among the account's posts since then (`GET /2/users/{id}/tweets`). X's duplicate-content refusal is "already published" | public metrics of the post (`GET /2/tweets/{id}`) |
 | `instagram` (A.6) | create a media container from the public JPEG URL, then publish it | caption ≤ 2,200 characters, ≤ 30 hashtags, JPEG, aspect ratio 4:5 to 1.91:1 | container ID in the checkpoint; read its status | media insights |
 
 ---
@@ -549,11 +550,33 @@ class ChannelAdapter(Protocol):
   is the encrypted credential; the from-address is a non-secret setting and the connection's
   account reference. Connecting makes no call to Resend: a key Resend rejects is found at the
   first send, which fails the item with `connection_expired` and marks the connection `expired`.
-- **X (A.5):** OAuth 2.0 with PKCE; scopes `tweet.read tweet.write users.read offline.access`.
+- **X (A.5):** OAuth 2.0 with PKCE (S256), as a confidential client when `x_client_secret` is
+  set; scopes `tweet.read tweet.write users.read offline.access` — post, read the account's own
+  posts and their public metrics, refresh, and nothing more. The callback also calls
+  `GET /2/users/me`: the account reference is `@<username>`, and the user ID and username are the
+  connection's non-secret settings. An access token lasts two hours; each refresh returns a new
+  refresh token and ends the old one.
+- **OAuth round trip (A.5, shared with A.6).** `connections/oauth.py` holds the parts no
+  platform owns — the state, the round trip, the refresh loop — and one `OAuthProvider` per
+  platform. `start` stores a random `state` with the organisation, the channel, the encrypted
+  PKCE verifier and an expiry ten minutes on, and returns the platform's authorise URL (`409`
+  `oauth_not_configured` without the client ID or `oauth_redirect_base_url`). The redirect URI
+  is `<oauth_redirect_base_url>/v1/connections/<channel>/oauth/callback`. The callback takes
+  the state out of the store in a transaction of its own, before anything else, so it works
+  once whatever follows; an unknown, used, expired or other channel's state is a `400`
+  `oauth_state_invalid`. A code the platform refuses is a `400` `oauth_exchange_failed`; a
+  platform that does not answer is a `502` `oauth_provider_unavailable`. The start is audited
+  with the member of staff; the redirect names nobody, so the connection is audited as `system`.
 - **Instagram (A.6):** Instagram Login for a Business or Creator account; scopes for basic
   access, content publishing and insights. Long-lived tokens are refreshed before expiry.
-- `refresh_due` refreshes tokens near expiry. A refresh that fails marks the connection
-  `expired`; items due on that channel then fail with `connection_expired` (FR-7).
+- `refresh_due` refreshes tokens near expiry (fifteen minutes before). A refresh that fails
+  marks the connection `expired`; items due on that channel then fail with `connection_expired`
+  (FR-7). "Fails" means the platform refused the refresh token. A refresh the platform could not
+  answer (no answer, a rate limit, a `5xx`) leaves the connection `connected` and is tried again
+  on the next tick. Both are counted (NFR-5). A refresh holds the connection's row lock, because
+  a refresh token works once. An adapter about to call the platform also refreshes a token that
+  is at its end (`oauth.fresh_credentials`), so a worker that was down for longer than a token
+  lasts does not fail the first item it publishes.
 - A connection that is `expired` or `revoked` (the platform says access was withdrawn) is not
   used until it is connected again, which replaces its credentials. Disconnecting deletes the
   connection and its credentials; items due on that channel then fail with `connection_missing`.
@@ -810,3 +833,33 @@ These go beyond what the requirements state. Each is built as described unless c
 28. **Disconnecting deletes the connection** rather than marking it; `revoked` is for access the
     platform withdrew (§13). Connecting email does not call Resend to check the key or the
     from-address (§13).
+29. **X is priced per request, not by tier** (checked 2026-10-03; requirements §9 assumed a paid
+    tier). There is no subscription: creating a post costs $0.015, or **$0.20 if its text has a
+    URL**; reading a post costs $0.005, or $0.001 when the app reads its own account's posts;
+    reading a user costs $0.010. Posting, the timeline lookup that `reconcile` makes and public
+    metrics are all available to the scopes in §13 at these prices, so no tier needs choosing.
+    Rate limits are far above this volume (100 posts per 15 minutes per user). Credit that runs
+    out blocks requests until more is bought; a `429` whose type is `usage-capped` fails the
+    item with `channel_error` instead of being retried. The price of a URL is a cost for staff to
+    know, not a rule the adapter enforces: the approved text is posted as approved.
+30. **The weighted length is computed here, without X's tables** (§11). The count follows
+    twitter-text's configuration v3: weights by code point range, 23 for a URL, 2 for an emoji
+    written as several code points. X's library also holds a list of valid domain endings and of
+    valid emoji; promo-tor has neither (no dependency was added). Where they would be needed,
+    the reading that counts more is used: a bare domain (`centre.ie/jazz`) counts as a link if
+    that is more. Two cases can still count less than X does — a URL whose domain ending X does
+    not know, and an emoji sequence X does not recognise. X then refuses the post and the item
+    fails with `channel_error`; nothing over the limit is ever published.
+31. **Exactly-once on X rests on asking first**, because X has no idempotency key (§10.3, §11).
+    The first attempt's time is saved in the checkpoint before the send. Every later attempt
+    lists the account's posts since then (less five minutes, for clock difference) and compares
+    texts — with X's `t.co` links expanded and its HTML entities undone. If X refuses a post as
+    duplicate content, the account's latest 100 posts are searched and the one found is recorded
+    as the publication; if X does not list it yet, the attempt is retried. So a post staff made
+    by hand with the same text counts as the item's publication. A create that X took without
+    returning an ID is handled the same way: the next attempt finds the post.
+32. **Which X answers end the connection.** A `401` on any API call marks the connection
+    `expired` and fails the item with `connection_expired`; so does a refresh X refuses. A
+    `403` (other than duplicate content) or another `4xx` is `channel_error` and leaves the
+    connection `connected`. A `429` or a `5xx` is retried within the grace window. `revoked` is
+    not used for X: X answers a withdrawn grant and an expired token alike.
