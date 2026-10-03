@@ -1,20 +1,283 @@
 """Shared OAuth helpers and token refresh (architecture §13; FR-7).
 
 Owner: Phase A.5 (the Instagram provider: Phase A.6).
+
+The round trip, the state and the refresh loop know nothing about a platform: each platform is
+an `OAuthProvider` in `PROVIDERS`. X is the first.
+
+X's OAuth 2.0, as documented at docs.x.com/fundamentals/authentication/oauth-2-0 on 2026-10-03:
+
+- The user grants access at `https://x.com/i/oauth2/authorize` (`response_type=code`, PKCE with
+  `code_challenge_method=S256`, `state` up to 500 characters).
+- `POST https://api.x.com/2/oauth2/token`, form-encoded, exchanges the code
+  (`grant_type=authorization_code`, with `redirect_uri` and `code_verifier`) and refreshes a
+  token (`grant_type=refresh_token`). A confidential client sends its ID and secret as HTTP
+  Basic; a public client sends `client_id` in the form. The code is valid for 30 seconds.
+- An access token is valid for two hours. The `offline.access` scope adds a refresh token.
+  (Not on that page: a refresh answers with a new refresh token, and the old one stops working.)
+- `GET https://api.x.com/2/users/me` names the account (`tweet.read`, `users.read`).
+
+No token, client secret, authorisation code or PKCE verifier is ever logged, returned or put in
+an error message (EV-9).
 """
 
+import base64
+import hashlib
+import secrets
 import uuid
-from datetime import datetime
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Any, Protocol
+from urllib.parse import urlencode
 
+import httpx
+import structlog
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from promotor.auth import Actor
+from promotor import __version__
+from promotor.api.errors import Conflict, UpstreamUnavailable, ValidationFailed
+from promotor.audit import service as audit
+from promotor.auth import SYSTEM_ACTOR, Actor
+from promotor.channels.base import PermanentError, TransientError
+from promotor.connections import crypto, service
 from promotor.db.models import Connection, OAuthState
+from promotor.db.session import session_scope
+from promotor.observability import TOKEN_REFRESH_FAILURES, register_secret
 from promotor.runtime import Runtime
-from promotor.schemas.enums import OAuthChannel
+from promotor.schemas.enums import (
+    ConnectionChannel,
+    ConnectionStatus,
+    FailureCode,
+    OAuthChannel,
+)
+
+log = structlog.get_logger(__name__)
+
+# How long the user has to grant access before the state stops working.
+STATE_TTL_SECONDS = 600
+# `refresh_due` refreshes a token this long before it expires: many worker ticks.
+REFRESH_MARGIN_SECONDS = 900
+# An adapter about to use a token refreshes it first if it has less than this left.
+USE_MARGIN_SECONDS = 60
+REQUEST_TIMEOUT_SECONDS = 30.0
+USER_AGENT = f"promo-tor/{__version__}"
+
+X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
+X_TOKEN_URL = "https://api.x.com/2/oauth2/token"
+X_ME_URL = "https://api.x.com/2/users/me"
+# Least privilege (NFR-3): publish a post (`tweet.write`), read the account's own posts and
+# their public metrics (`tweet.read`, `users.read`; FR-15), and refresh (`offline.access`).
+X_SCOPES = ("tweet.read", "tweet.write", "users.read", "offline.access")
 
 
-# Phase A.5 stub — owner implements
+@dataclass(frozen=True)
+class TokenSet:
+    """What a platform's token endpoint gave: the credentials to store, and when they expire."""
+
+    credentials: dict[str, Any]
+    scopes: list[str]
+    expires_at: datetime | None
+
+
+@dataclass(frozen=True)
+class Account:
+    """The connected account: its reference for staff, and the non-secret settings to store."""
+
+    ref: str
+    settings: dict[str, Any]
+
+
+class GrantRejected(Exception):
+    """The platform refused the code or the token: only connecting again fixes it."""
+
+
+class ProviderUnavailable(Exception):
+    """The platform did not answer, or answered with a passing error."""
+
+
+class OAuthProvider(Protocol):
+    channel: OAuthChannel
+
+    def is_configured(self, rt: Runtime) -> bool:
+        """Whether the settings this platform needs are present."""
+        ...
+
+    def authorization_url(
+        self, rt: Runtime, *, state: str, redirect_uri: str, verifier: str
+    ) -> str: ...
+
+    async def exchange(
+        self, rt: Runtime, *, code: str, redirect_uri: str, verifier: str
+    ) -> TokenSet: ...
+
+    async def refresh(self, rt: Runtime, credentials: Mapping[str, Any]) -> TokenSet: ...
+
+    async def account(self, rt: Runtime, tokens: TokenSet) -> Account: ...
+
+
+# --- X -----------------------------------------------------------------------------------------
+
+
+class XProvider:
+    channel = OAuthChannel.X
+
+    def is_configured(self, rt: Runtime) -> bool:
+        return bool(rt.settings.x_client_id)
+
+    def authorization_url(
+        self, rt: Runtime, *, state: str, redirect_uri: str, verifier: str
+    ) -> str:
+        query = {
+            "response_type": "code",
+            "client_id": rt.settings.x_client_id,
+            "redirect_uri": redirect_uri,
+            "scope": " ".join(X_SCOPES),
+            "state": state,
+            "code_challenge": pkce_challenge(verifier),
+            "code_challenge_method": "S256",
+        }
+        return f"{X_AUTHORIZE_URL}?{urlencode(query)}"
+
+    async def exchange(
+        self, rt: Runtime, *, code: str, redirect_uri: str, verifier: str
+    ) -> TokenSet:
+        return await self._token(
+            rt,
+            {
+                "grant_type": "authorization_code",
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            },
+        )
+
+    async def refresh(self, rt: Runtime, credentials: Mapping[str, Any]) -> TokenSet:
+        refresh_token = credentials.get("refresh_token")
+        if not refresh_token:
+            raise GrantRejected("the connection has no refresh token")
+        tokens = await self._token(
+            rt, {"grant_type": "refresh_token", "refresh_token": refresh_token}
+        )
+        # X answers with a new refresh token. Should it ever not, the one in use is kept.
+        tokens.credentials.setdefault("refresh_token", refresh_token)
+        return tokens
+
+    async def account(self, rt: Runtime, tokens: TokenSet) -> Account:
+        response = await _send(
+            rt,
+            "GET",
+            X_ME_URL,
+            headers={"Authorization": f"Bearer {tokens.credentials['access_token']}"},
+        )
+        data = _json(response).get("data")
+        if not response.is_success or not isinstance(data, dict):
+            raise _refusal(response)
+        user_id, username = data.get("id"), data.get("username")
+        if not isinstance(user_id, str) or not isinstance(username, str):
+            raise ProviderUnavailable("x did not name the account")
+        return Account(ref=f"@{username}", settings={"user_id": user_id, "username": username})
+
+    async def _token(self, rt: Runtime, form: dict[str, str]) -> TokenSet:
+        client_id, client_secret = rt.settings.x_client_id or "", rt.settings.x_client_secret
+        auth = None
+        if client_secret is not None:
+            auth = httpx.BasicAuth(client_id, client_secret.get_secret_value())
+        else:
+            form = {**form, "client_id": client_id}
+        response = await _send(rt, "POST", X_TOKEN_URL, data=form, auth=auth)
+        body = _json(response)
+        # Before anything can log them: the tokens are masked from here on (EV-9).
+        for name in ("access_token", "refresh_token"):
+            if isinstance(body.get(name), str):
+                register_secret(body[name])
+        access_token = body.get("access_token")
+        if not response.is_success:
+            raise _refusal(response)
+        if not isinstance(access_token, str) or not access_token:
+            raise ProviderUnavailable("x answered without an access token")
+        credentials = {"access_token": access_token}
+        if isinstance(body.get("refresh_token"), str) and body["refresh_token"]:
+            credentials["refresh_token"] = body["refresh_token"]
+        expires_in, scope = body.get("expires_in"), body.get("scope")
+        return TokenSet(
+            credentials=credentials,
+            scopes=scope.split() if isinstance(scope, str) else [],
+            expires_at=(
+                rt.clock.now() + timedelta(seconds=expires_in)
+                if isinstance(expires_in, int) and not isinstance(expires_in, bool)
+                else None
+            ),
+        )
+
+
+def pkce_challenge(verifier: str) -> str:
+    """The S256 code challenge of a PKCE verifier (RFC 7636)."""
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+async def _send(rt: Runtime, method: str, url: str, **kwargs: Any) -> httpx.Response:
+    headers = {"User-Agent": USER_AGENT, **kwargs.pop("headers", {})}
+    try:
+        return await rt.http.request(
+            method, url, headers=headers, timeout=REQUEST_TIMEOUT_SECONDS, **kwargs
+        )
+    except httpx.HTTPError as exc:
+        # The exception's text can quote the request: only its type is kept.
+        raise ProviderUnavailable(f"no answer ({type(exc).__name__})") from None
+
+
+def _json(response: httpx.Response) -> dict[str, Any]:
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    return body if isinstance(body, dict) else {}
+
+
+def _refusal(response: httpx.Response) -> Exception:
+    """Why a platform call failed. Only the status and the platform's short error name are
+    kept: a description could repeat what was sent."""
+    body = _json(response)
+    name = body.get("error") if isinstance(body.get("error"), str) else body.get("title")
+    answer = f"{response.status_code} {name}" if isinstance(name, str) else response.status_code
+    if response.status_code == 429 or response.status_code >= 500:
+        return ProviderUnavailable(f"answered {answer}")
+    return GrantRejected(f"answered {answer}")
+
+
+PROVIDERS: dict[OAuthChannel, OAuthProvider] = {
+    OAuthChannel.X: XProvider(),
+}
+
+
+def _provider(channel: OAuthChannel) -> OAuthProvider:
+    provider = PROVIDERS.get(channel)
+    if provider is None:
+        raise NotImplementedError("Phase A.6")  # Phase A.6 stub — owner implements
+    return provider
+
+
+# --- The round trip ----------------------------------------------------------------------------
+
+
+def redirect_uri(rt: Runtime, channel: OAuthChannel) -> str | None:
+    """The callback URL registered with the platform, or None if it is not configured."""
+    base = rt.settings.oauth_redirect_base_url
+    if not base:
+        return None
+    return f"{base.rstrip('/')}/v1/connections/{channel.value}/oauth/callback"
+
+
+def _configured_redirect_uri(rt: Runtime, provider: OAuthProvider) -> str:
+    uri = redirect_uri(rt, provider.channel)
+    if uri is None or not provider.is_configured(rt):
+        raise Conflict("oauth_not_configured", {"channel": provider.channel.value})
+    return uri
+
+
 async def start(
     rt: Runtime,
     session: AsyncSession,
@@ -23,20 +286,201 @@ async def start(
     actor: Actor,
 ) -> tuple[str, OAuthState]:
     """Begin an OAuth round trip. Returns the authorisation URL and the stored state."""
-    raise NotImplementedError("Phase A.5")
+    provider = _provider(channel)
+    uri = _configured_redirect_uri(rt, provider)
+    now = rt.clock.now()
+    # States nobody came back with.
+    await session.execute(delete(OAuthState).where(OAuthState.expires_at <= now))
+    verifier = secrets.token_urlsafe(64)
+    state = OAuthState(
+        id=uuid.uuid4(),
+        state=secrets.token_urlsafe(32),
+        organisation_id=organisation_id,
+        channel=channel.value,
+        # Encrypting it also masks it in every log record from here on (EV-9).
+        verifier_enc=crypto.encrypt_credentials(rt.settings, {"verifier": verifier}),
+        expires_at=now + timedelta(seconds=STATE_TTL_SECONDS),
+        created_at=now,
+    )
+    session.add(state)
+    await audit.record(
+        session,
+        organisation_id=organisation_id,
+        action="connection.oauth_started",
+        actor=actor,
+        at=now,
+        detail={"channel": channel.value},
+    )
+    await session.flush()
+    log.info("oauth_started", channel=channel.value)
+    url = provider.authorization_url(rt, state=state.state, redirect_uri=uri, verifier=verifier)
+    return url, state
 
 
-# Phase A.5 stub — owner implements
 async def complete(
     rt: Runtime, session: AsyncSession, channel: OAuthChannel, *, state: str, code: str
 ) -> Connection:
     """Finish an OAuth round trip: exchange the code and store the connection. The organisation
     comes from the stored `state`, because the platform's redirect carries no API key."""
-    raise NotImplementedError("Phase A.5")
+    provider = _provider(channel)
+    register_secret(code)
+    stored = await _consume_state(rt, channel, state)
+    uri = _configured_redirect_uri(rt, provider)
+    try:
+        verifier = crypto.decrypt_credentials(rt.settings, stored.verifier_enc or "")["verifier"]
+    except (crypto.CredentialsUnreadable, KeyError):
+        raise _state_invalid() from None
+    try:
+        tokens = await provider.exchange(rt, code=code, redirect_uri=uri, verifier=verifier)
+        account = await provider.account(rt, tokens)
+    except GrantRejected as exc:
+        log.warning("oauth_exchange_rejected", channel=channel.value, error=str(exc))
+        raise ValidationFailed("oauth_exchange_failed", {"channel": channel.value}) from None
+    except ProviderUnavailable as exc:
+        log.warning("oauth_provider_unavailable", channel=channel.value, error=str(exc))
+        raise UpstreamUnavailable(
+            "oauth_provider_unavailable", {"channel": channel.value}
+        ) from None
+    connection = await service.save_connection(
+        rt,
+        session,
+        stored.organisation_id,
+        ConnectionChannel(channel.value),
+        credentials=tokens.credentials,
+        scopes=tokens.scopes,
+        account_ref=account.ref,
+        settings=account.settings,
+        expires_at=tokens.expires_at,
+    )
+    # The redirect names no member of staff; the start of the round trip is audited with one.
+    await audit.record(
+        session,
+        organisation_id=stored.organisation_id,
+        action="connection.connected",
+        actor=SYSTEM_ACTOR,
+        at=rt.clock.now(),
+        detail={"channel": channel.value},
+    )
+    return connection
 
 
-# Phase A.5 stub — owner implements
+async def _consume_state(rt: Runtime, channel: OAuthChannel, state: str) -> OAuthState:
+    """Take the state out of the store, in a transaction of its own: whatever happens next, it
+    cannot be used again. An unknown, used, expired or other channel's state is refused."""
+    async with session_scope(rt.sessionmaker) as session:
+        stored: OAuthState | None = await session.scalar(
+            delete(OAuthState).where(OAuthState.state == state).returning(OAuthState)
+        )
+    if stored is None or stored.channel != channel.value or stored.expires_at <= rt.clock.now():
+        raise _state_invalid()
+    return stored
+
+
+def _state_invalid() -> ValidationFailed:
+    return ValidationFailed("oauth_state_invalid", "the state is unknown, used or expired")
+
+
+# --- Token refresh -----------------------------------------------------------------------------
+
+
 async def refresh_due(rt: Runtime, now: datetime) -> None:
     """Periodic task: refresh tokens near expiry; a failed refresh marks the connection
     `expired`."""
-    raise NotImplementedError("Phase A.5")
+    horizon = now + timedelta(seconds=REFRESH_MARGIN_SECONDS)
+    async with rt.sessionmaker() as session:
+        due = (
+            await session.execute(
+                select(Connection.organisation_id, Connection.channel)
+                .where(
+                    Connection.status == ConnectionStatus.CONNECTED.value,
+                    Connection.channel.in_([channel.value for channel in PROVIDERS]),
+                    Connection.expires_at <= horizon,
+                )
+                .order_by(Connection.expires_at)
+            )
+        ).all()
+    for organisation_id, channel in due:
+        try:
+            await _refresh(rt, organisation_id, OAuthChannel(channel), REFRESH_MARGIN_SECONDS)
+        except (PermanentError, TransientError):
+            # Counted and logged where it happened; the next connection is still refreshed.
+            continue
+        except Exception:
+            log.exception("token_refresh_error", channel=channel)
+
+
+async def fresh_credentials(
+    rt: Runtime, organisation_id: uuid.UUID, channel: OAuthChannel
+) -> tuple[Connection, dict[str, Any]]:
+    """The connection and its credentials for an adapter about to call the platform, refreshed
+    first if the token is at its end (the worker may have been down when it was due). Raises
+    `PermanentError` (`connection_missing`, `connection_expired`) or `TransientError`."""
+    async with rt.sessionmaker() as session:
+        connection, credentials = await service.load_credentials(
+            rt, session, organisation_id, ConnectionChannel(channel.value)
+        )
+    if not _expires_within(connection, rt.clock.now(), USE_MARGIN_SECONDS):
+        return connection, credentials
+    return await _refresh(rt, organisation_id, channel, USE_MARGIN_SECONDS)
+
+
+def _expires_within(connection: Connection, now: datetime, seconds: int) -> bool:
+    if connection.expires_at is None:
+        return False
+    return connection.expires_at <= now + timedelta(seconds=seconds)
+
+
+async def _refresh(
+    rt: Runtime, organisation_id: uuid.UUID, channel: OAuthChannel, margin_seconds: int
+) -> tuple[Connection, dict[str, Any]]:
+    """Refresh one connection's tokens, holding its row lock: X's refresh tokens work once, so
+    two refreshes must never run side by side."""
+    provider = _provider(channel)
+    store_channel = ConnectionChannel(channel.value)
+    rejected: str | None = None
+    async with session_scope(rt.sessionmaker) as session:
+        await session.execute(
+            select(Connection.id)
+            .where(
+                Connection.organisation_id == organisation_id,
+                Connection.channel == channel.value,
+            )
+            .with_for_update()
+        )
+        connection, credentials = await service.load_credentials(
+            rt, session, organisation_id, store_channel
+        )
+        if not _expires_within(connection, rt.clock.now(), margin_seconds):
+            # Refreshed by someone else while this waited for the lock.
+            return connection, credentials
+        try:
+            tokens = await provider.refresh(rt, credentials)
+        except ProviderUnavailable as exc:
+            # The tokens may still be good: try again on the next tick.
+            TOKEN_REFRESH_FAILURES.labels(channel=channel.value).inc()
+            log.warning("token_refresh_failed", channel=channel.value, error=str(exc))
+            raise TransientError(f"the {channel.value} token could not be refreshed") from None
+        except GrantRejected as exc:
+            rejected = str(exc)
+            await service.mark_expired(rt, session, organisation_id, store_channel)
+        else:
+            connection = await service.save_connection(
+                rt,
+                session,
+                organisation_id,
+                store_channel,
+                credentials={**credentials, **tokens.credentials},
+                scopes=tokens.scopes or connection.scopes,
+                account_ref=connection.account_ref,
+                settings=connection.settings,
+                expires_at=tokens.expires_at,
+            )
+            log.info("token_refreshed", channel=channel.value)
+            return connection, {**credentials, **tokens.credentials}
+    # Committed as `expired` before this is raised (FR-7).
+    TOKEN_REFRESH_FAILURES.labels(channel=channel.value).inc()
+    log.warning("token_refresh_failed", channel=channel.value, error=rejected)
+    raise PermanentError(
+        FailureCode.CONNECTION_EXPIRED,
+        f"the {channel.value} connection could not be refreshed; connect it again",
+    )

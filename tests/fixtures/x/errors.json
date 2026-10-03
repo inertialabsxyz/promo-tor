@@ -1,0 +1,81 @@
+{
+  "unauthorized": {
+    "title": "Unauthorized",
+    "type": "about:blank",
+    "status": 401,
+    "detail": "Unauthorized"
+  },
+  "duplicate": {
+    "detail": "You are not allowed to create a Tweet with duplicate content.",
+    "type": "about:blank",
+    "title": "Forbidden",
+    "status": 403
+  },
+  "forbidden": {
+    "detail": "You are not permitted to perform this action.",
+    "type": "about:blank",
+    "title": "Forbidden",
+    "status": 403
+  },
+  "client_forbidden": {
+    "title": "Client Forbidden",
+    "detail": "This request must be made using an approved developer account that is enrolled in a paid plan.",
+    "type": "https://api.x.com/2/problems/client-forbidden",
+    "status": 403
+  },
+  "invalid_request": {
+    "title": "Invalid Request",
+    "detail": "One or more parameters to your request was invalid.",
+    "type": "https://api.x.com/2/problems/invalid-request",
+    "status": 400
+  },
+  "rate_limited": {
+    "title": "Too Many Requests",
+    "detail": "Too Many Requests",
+    "type": "about:blank",
+    "status": 429
+  },
+  "rate_limited_legacy": {
+    "status": 429,
+    "errors": [{"code": 88, "message": "Rate limit exceeded"}]
+  },
+  "usage_capped": {
+    "title": "UsageCapExceeded",
+    "detail": "Usage cap exceeded: Monthly product cap",
+    "type": "https://api.x.com/2/problems/usage-capped",
+    "status": 429
+  },
+  "service_unavailable": {
+    "title": "Service Unavailable",
+    "detail": "Service Unavailable",
+    "type": "about:blank",
+    "status": 503
+  },
+  "post_not_found": {
+    "status": 200,
+    "errors": [
+      {
+        "resource_id": "1346889436626259968",
+        "resource_type": "tweet",
+        "title": "Not Found Error",
+        "detail": "Could not find tweet with id: [1346889436626259968].",
+        "type": "https://api.x.com/2/problems/resource-not-found"
+      }
+    ]
+  },
+  "token_invalid": {
+    "status": 400,
+    "error": "invalid_request",
+    "error_description": "Value passed for the token was invalid."
+  },
+  "code_invalid": {
+    "status": 400,
+    "error": "invalid_request",
+    "error_description": "Value passed for the authorization code was invalid."
+  },
+  "client_invalid": {
+    "status": 401,
+    "error": "unauthorized_client",
+    "error_description": "Missing valid authorization header"
+  }
+}
