@@ -25,7 +25,7 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 ## Status
 
 **Phases A.1 (foundation), A.2 (scheduler and publish pipeline), A.3 (landing page and poster
-hosting), A.4 (email) and A.5 (X) are built.** Campaigns, edits and versions, approvals, event-change
+hosting), A.4 (email), A.5 (X), A.6 (Instagram) and A.7 (campaign agent) are built.** Campaigns, edits and versions, approvals, event-change
 intake, the audit trail and host webhooks work end to end. Approved items are scheduled and
 published exactly once. An approved landing page is rendered to static HTML and published, with
 its poster, to the S3-compatible asset store set by the `PROMOTOR_ASSET_*` variables; it is
@@ -41,8 +41,14 @@ or Creator account once the organisation has connected it in the same way
 (`/v1/connections/instagram/oauth/...`; this needs `PROMOTOR_INSTAGRAM_APP_ID`,
 `PROMOTOR_INSTAGRAM_APP_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL` and the asset store, because
 Instagram downloads the image from its public URL). The tokens are stored
-encrypted and refreshed by the worker. The campaign agent is a stub until its phase
-lands: its routes answer `501`. With `PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a
+encrypted and refreshed by the worker. The campaign agent is off by default
+(`PROMOTOR_AGENT_ENABLED=true` turns it on; it needs `PROMOTOR_ANTHROPIC_API_KEY`). When it is on,
+the host reports ticket sales to `POST /v1/events/{host_event_ref}/sales`, the worker collects
+aggregate metrics for published items, and the agent reviews each live campaign and raises
+proposals (`GET /v1/campaigns/{id}/proposals`). Staff accept or reject each one
+(`POST /v1/proposals/{id}/accept`, `/reject`); accepting content is the approval of that content.
+The quality of the proposals is measured by the agent eval set
+([`tests/eval/README.md`](tests/eval/README.md)), run with `make test-eval`. With `PROMOTOR_ENABLED_CHANNELS=fake` (never in production) every item goes to a
 recording fake channel instead. The spec is
 [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) (open decisions in §10, delivery
 plan in §13) and [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md). The phased
