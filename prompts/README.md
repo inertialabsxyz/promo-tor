@@ -9,6 +9,10 @@ Phase IDs are the delivery phases in requirements §13 (A.1–A.7). A.8 is the f
 phase the methodology requires (`.claude/templates/agent-coordination.md`, Step H); it is not a
 delivery phase in §13 and adds no features.
 
+Phase B.1 (the review console, requirements D11 and §13) has four briefs: B.1a to B.1d. The
+letters are parts of the one delivery phase B.1, not new delivery phases. B.1d is the
+integration phase of B.1.
+
 ## Sequencing Overview
 
 ```
@@ -29,16 +33,29 @@ Step 5 (single agent):   A.6 — Instagram
 Step 6 (single agent):   A.7 — Campaign agent
                               │
 Step 7 (single agent):   A.8 — Integration and verification
+                              │
+Step 8 (single agent):   B.1a — Console foundation
+                              │
+              ┌───────────────┴───────────────┐
+Step 9 (parallel):  B.1b — Console          B.1c — Console channels,
+                    campaign pages          proposals and host stand-in
+              └───────────────┬───────────────┘
+                merge B.1b, then B.1c, to main
+                              │
+Step 10 (single agent):  B.1d — Console integration and verification
 ```
 
 **Dispatch rules**
 
 - Do not start a step until every phase it depends on is merged to `main`.
-- Step 3 is the only parallel step. A.3 and A.4 use separate branches and touch disjoint files.
+- Steps 3 and 9 are the parallel steps. A.3 and A.4 use separate branches and touch disjoint files.
   Merge A.3 before A.4 so channels ship in the order D8 requires (landing page → email → X →
   Instagram).
 - A.5, A.6 and A.7 are sequential. A.5 and A.6 share the OAuth helpers; A.7 reads metrics
   from every channel.
+- In step 9, B.1b and B.1c use separate branches and own different page modules, templates and
+  test files. Each links to the other's pages by the names that B.1a froze in
+  `console/urls.py`. Merge B.1b first; B.1c then rebases. B.1d proves the links.
 
 ## Phase summary
 
@@ -52,6 +69,10 @@ Step 7 (single agent):   A.8 — Integration and verification
 | A.6 Instagram | `phase-a6-instagram.md` | `channels/instagram.py`, Instagram parts of `connections/oauth.py` and of the OAuth routes in `api/routes/connections.py` | A.5 | no |
 | A.7 Campaign agent | `phase-a7-campaign-agent.md` | `metrics/`, `agent/`, `proposals/`, `tests/eval/`, `api/routes/sales.py`, `api/routes/proposals.py` | A.6 | no |
 | A.8 Integration | `phase-a8-integration.md` | end-to-end tests, docs, scope sweep | A.7 | no |
+| B.1a Console foundation | `phase-b1a-console-foundation.md` | `signing.py`; `console/` app, settings, login, `client.py`, `urls.py`, page frame; stubs of every page; `tests/console/conftest.py`; EV-15, EV-16 and EV-9 for the console | A.8 | no |
+| B.1b Console campaign pages | `phase-b1b-console-campaigns.md` | `console/pages/campaigns.py`, `console/templates/campaigns/` | B.1a | with B.1c |
+| B.1c Console channels, proposals and host stand-in | `phase-b1c-console-channels.md` | `console/pages/connections.py`, `proposals.py`, `standin.py` and their templates | B.1a | with B.1b |
+| B.1d Console integration | `phase-b1d-console-integration.md` | console end-to-end tests, `fly.console.toml`, Compose service, docs, scope sweep | B.1b, B.1c | no |
 
 ## Conventions shared by every phase
 
@@ -73,6 +94,9 @@ Step 7 (single agent):   A.8 — Integration and verification
   exception is in architecture §3.1: a sequential phase may add a new Alembic migration and
   update the architecture doc in the same PR.
 - **Stubs.** A stub is implemented only by its owner. A consumer mocks it.
+- **Phase B.1.** The public API (architecture §7) and every Phase A file are read-only for
+  B.1, except `auth.py` in B.1a. The files that B.1a makes are frozen for B.1b and B.1c. If a
+  console phase needs a change to the API or to a frozen file, it stops and reports.
 - **Scope.** Implement exactly what the two spec documents say. Requirements §3 "Out of scope"
   and §2 "Non-goals" apply to every phase.
 - **Secrets.** Never put a real credential in the repo, a test, a fixture or a log.
@@ -87,6 +111,9 @@ Step 7 (single agent):   A.8 — Integration and verification
 - **Accounts needed for live use, not for the build:** a Neon database, a Resend account with a
   verified sending domain, a Cloudflare R2 bucket with a public domain, X and Meta developer
   apps, an Anthropic API key (also needed to run `make test-eval` in A.7).
+- **Before B.1a:** confirm architecture §19 items 52 to 62, the choices that the console
+  briefs build on. For live use of the console, not for the build: a second Fly app, an access
+  code for each tester, a session key, and the organisation's API key and inbound webhook secret.
 
 ## How to dispatch
 
@@ -94,7 +121,10 @@ Step 7 (single agent):   A.8 — Integration and verification
 2. Run A.2; review; merge.
 3. Launch A.3 and A.4 concurrently; review; merge A.3, then A.4.
 4. Run A.5, then A.6, then A.7 — each reviewed and merged before the next starts.
-5. Run A.8; the build is then complete.
+5. Run A.8; Phase A is then complete.
+6. Run B.1a; review; merge.
+7. Launch B.1b and B.1c concurrently; review; merge B.1b, then B.1c.
+8. Run B.1d; Phase B.1 is then complete. The owner then makes the first release of the console.
 
 To dispatch a phase, give the agent the file's contents from **Prompt:** onwards, on a fresh
 checkout of `main`.
