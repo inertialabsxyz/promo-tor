@@ -53,9 +53,14 @@ Step 10 (single agent):  B.1d — Console integration and verification
   Instagram).
 - A.5, A.6 and A.7 are sequential. A.5 and A.6 share the OAuth helpers; A.7 reads metrics
   from every channel.
-- In step 9, B.1b and B.1c use separate branches and own different page modules, templates and
-  test files. Each links to the other's pages by the names that B.1a froze in
-  `console/urls.py`. Merge B.1b first; B.1c then rebases. B.1d proves the links.
+- In step 9, B.1b and B.1c use separate branches and own different page modules, template
+  directories and test files. Each changes only its own stub modules and adds new files; each
+  brief has a command that proves this. Each links to the other's pages by the names that
+  B.1a froze in `console/urls.py`. Merge B.1b first; B.1c then rebases. B.1d proves the links.
+- Step 9 is safe only if B.1a is complete: all `ApiClient` methods, all paths in `urls.py`,
+  the shared fixtures and the shared template parts. Check the list in the PR body of B.1a
+  before step 9 starts. If B.1b or B.1c stops because a frozen file needs a change, make that
+  change in one small PR to `main`, and let the two branches rebase.
 
 ## Phase summary
 
@@ -69,9 +74,9 @@ Step 10 (single agent):  B.1d — Console integration and verification
 | A.6 Instagram | `phase-a6-instagram.md` | `channels/instagram.py`, Instagram parts of `connections/oauth.py` and of the OAuth routes in `api/routes/connections.py` | A.5 | no |
 | A.7 Campaign agent | `phase-a7-campaign-agent.md` | `metrics/`, `agent/`, `proposals/`, `tests/eval/`, `api/routes/sales.py`, `api/routes/proposals.py` | A.6 | no |
 | A.8 Integration | `phase-a8-integration.md` | end-to-end tests, docs, scope sweep | A.7 | no |
-| B.1a Console foundation | `phase-b1a-console-foundation.md` | `signing.py`; `console/` app, settings, login, `client.py`, `urls.py`, page frame; stubs of every page; `tests/console/conftest.py`; EV-15, EV-16 and EV-9 for the console | A.8 | no |
-| B.1b Console campaign pages | `phase-b1b-console-campaigns.md` | `console/pages/campaigns.py`, `console/templates/campaigns/` | B.1a | with B.1c |
-| B.1c Console channels, proposals and host stand-in | `phase-b1c-console-channels.md` | `console/pages/connections.py`, `proposals.py`, `standin.py` and their templates | B.1a | with B.1b |
+| B.1a Console foundation | `phase-b1a-console-foundation.md` | `signing.py`; `console/` app, settings, login, logging, `client.py`, `urls.py`, page frame and static files; stubs of every page; `pyproject.toml`, `Makefile`, `.env.example`; `tests/console/conftest.py`; EV-15, EV-16 and EV-9 for the console; the layout change in architecture §3, §17 and §20.6 | A.8 | no |
+| B.1b Console campaign pages | `phase-b1b-console-campaigns.md` | `console/pages/campaigns.py`, `console/templates/campaigns/`, `tests/console/test_campaign_pages.py`, `test_ev15_console_campaigns.py` | B.1a | with B.1c |
+| B.1c Console channels, proposals and host stand-in | `phase-b1c-console-channels.md` | `console/pages/connections.py`, `proposals.py`, `standin.py` and their templates; `tests/console/test_connection_pages.py`, `test_proposal_pages.py`, `test_standin_pages.py`; `test_ev15_console_channels.py` | B.1a | with B.1b |
 | B.1d Console integration | `phase-b1d-console-integration.md` | console end-to-end tests, `fly.console.toml`, Compose service, docs, scope sweep | B.1b, B.1c | no |
 
 ## Conventions shared by every phase
