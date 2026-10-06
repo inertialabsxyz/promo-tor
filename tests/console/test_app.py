@@ -3,21 +3,17 @@
 
 import io
 import json
-import sys
-import uuid
 from collections.abc import Callable
 from datetime import timedelta
-from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import Response
-from fastapi.routing import APIRoute
 
 from promotor.console import pages, urls
-from promotor.console.app import PAGE_ROUTERS, create_app
+from promotor.console.app import create_app
 from promotor.console.auth import SESSION_COOKIE, AuthConfigError
 from promotor.console.client import ApiError
 from promotor.schemas import SalesSnapshotRequest
@@ -140,47 +136,13 @@ async def test_the_frame_has_the_navigation_the_tester_name_and_the_sign_out_for
     assert form.method == "post" and form.token
 
 
-def _is_stub(router: Any) -> bool:
-    module = sys.modules[router.routes[0].endpoint.__module__]
-    return "stub — owner implements" in Path(str(module.__file__)).read_text()
-
-
-async def test_each_page_that_is_a_stub_answers_501_in_the_frame(
-    console: httpx.AsyncClient, form_token: Callable[[httpx.AsyncClient], str]
-) -> None:
-    # A page module is a stub until its owner (B.1b or B.1c) writes it; then this test has
-    # nothing to check for that module.
-    for router in PAGE_ROUTERS:
-        if not _is_stub(router):
-            continue
-        for route in router.routes:
-            assert isinstance(route, APIRoute)
-            path = route.path.format(
-                campaign_id=uuid.uuid4(),
-                item_id=uuid.uuid4(),
-                proposal_id=uuid.uuid4(),
-                asset="social",
-                channel="x",
-                sha256="0" * 64,
-            )
-            if "GET" in route.methods:
-                response = await console.get(path)
-            else:
-                response = await console.post(path, data={"form_token": form_token(console)})
-            assert response.status_code == 501, route.path
-            assert "not built yet" in response.text
-            assert f'<code id="tester">{TESTER}</code>' in response.text
-
-
 def test_the_app_has_no_path_that_is_not_in_urls(console_app: FastAPI) -> None:
     contract = {value for name, value in vars(urls).items() if name.isupper()}
     registered = {route.path for route in console_routes(console_app)} | {urls.STATIC}
     registered = {path for path in registered if not path.startswith("/test/")}
-    # B.1b and B.1c cannot add a path: each links to the other's pages with the names of `urls`.
-    assert registered <= contract
-    # While every page is a stub, each path of `urls` has its route.
-    if all(_is_stub(router) for router in PAGE_ROUTERS):
-        assert registered == contract - {urls.STYLESHEET}
+    # A page module cannot add a path: each links to the other's pages with the names of `urls`.
+    # Each path of `urls` has its route.
+    assert registered == contract - {urls.STYLESHEET}
 
 
 async def test_the_new_campaign_form_is_not_taken_for_a_campaign(
@@ -188,7 +150,7 @@ async def test_the_new_campaign_form_is_not_taken_for_a_campaign(
 ) -> None:
     # `/campaigns/new` has the shape of `/campaigns/{campaign_id}`; a `400` would show that the
     # campaign page took it.
-    assert (await console.get(urls.CAMPAIGN_NEW)).status_code in (200, 501)
+    assert (await console.get(urls.CAMPAIGN_NEW)).status_code == 200
 
 
 async def test_an_unknown_path_is_a_404_page(console: httpx.AsyncClient) -> None:
