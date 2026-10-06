@@ -11,7 +11,7 @@
 - `scope` — the package or module. Common scopes:
   - App layers: `api`, `store`, `approvals`, `scheduler`, `publisher`, `config`
   - Campaign agent: `agent`, `proposals`, `metrics`, `evals`
-  - Review console: `console`
+  - Test console: `console`
   - Integrations: `promokit`, `webhooks`, `hosting`
   - Channels: `landing`, `email`, `x`, `instagram`
   - Cross-cutting: `schemas`, `auth`, `invariants`, `tests`, `docs`, `repo`, `ci`

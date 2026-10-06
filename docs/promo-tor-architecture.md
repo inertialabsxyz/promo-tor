@@ -13,7 +13,7 @@ Phase A (A.1 to A.8) is built, and this document describes it as built. `require
 names the module and the test for each requirement. `deployment.md` tells how to put it into
 operation.
 
-Phase B.1 (the review console, requirements D11) is specified in §20 and is **not built yet**.
+Phase B.1 (the test console, requirements D11) is specified in §20 and is **not built yet**.
 Where another section names the console, it says so.
 
 ---
@@ -39,7 +39,7 @@ both survive restarts (NFR-2).
 
 Phase B.1 adds a third process from the same image (§20):
 
-- **console** — the review screen. It is a client of the api like any other: it calls `/v1`
+- **console** — the test and operator tool. It is a client of the api like any other: it calls `/v1`
   over HTTP and has no connection to Postgres (D11, NFR-9).
 
 ```
@@ -894,7 +894,9 @@ one image, and the migration step as the release command (`deployment.md` §9).
 
 Phase B.1 adds a third command, `uvicorn promotor.console.app:create_app --factory`. It needs
 only the console settings (§15): it has no database URL and no encryption key. On Fly the
-console is a second app from the same image, with its own public address (§19 item 55).
+console is a second app from the same image, with its own public address (§19 item 55). That
+app is for the test period only: before public testing it is removed, and the operator runs
+the console on a local machine (requirements D11, §10 item 12).
 
 `docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
 runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
@@ -1123,9 +1125,13 @@ These go beyond what the requirements state. Each is built as described unless c
 
 ---
 
-## 20. Review console (B.1)
+## 20. Test console (B.1)
 
 **Not built yet.** This section specifies requirements D11, FR-20, FR-21, FR-22 and NFR-9.
+
+The console is a test and operator tool. It is not the review screen of the centre's staff:
+the ticket system builds that screen later, on the same API (requirements D11). Thus the
+console has every function that a full campaign needs, and plain pages are sufficient.
 
 ### 20.1 Process and boundary
 

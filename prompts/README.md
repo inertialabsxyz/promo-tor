@@ -9,7 +9,7 @@ Phase IDs are the delivery phases in requirements §13 (A.1–A.7). A.8 is the f
 phase the methodology requires (`.claude/templates/agent-coordination.md`, Step H); it is not a
 delivery phase in §13 and adds no features.
 
-Phase B.1 (the review console, requirements D11 and §13) has four briefs: B.1a to B.1d. The
+Phase B.1 (the test console, requirements D11 and §13) has four briefs: B.1a to B.1d. The
 letters are parts of the one delivery phase B.1, not new delivery phases. B.1d is the
 integration phase of B.1.
 

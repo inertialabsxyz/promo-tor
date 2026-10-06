@@ -43,7 +43,7 @@ adds behaviour without a test, or fixes a bug without a regression test, is inco
 The invariants in requirements §12 are load-bearing: they are how the "publish exactly what was
 approved, never twice, never stale" guarantee (D2, D4) is enforced. Any change that touches
 approval, the scheduler, the publish pipeline, event-change handling, a channel adapter, the
-campaign agent or the review console **must** keep the relevant invariant test green — and add a new assertion when it
+campaign agent or the test console **must** keep the relevant invariant test green — and add a new assertion when it
 introduces new behaviour.
 
 If a behaviour genuinely cannot be exercised without infrastructure that is unavailable in tests
@@ -104,7 +104,7 @@ the one place a real LLM is called.
 | Channel adapters | Unit/integration against recorded platform responses | EV-8 |
 | Campaign agent | Invariant with a fake model scripted to attempt every tool | EV-11, EV-14 |
 | Proposal review | Integration + invariant | EV-12, EV-13 |
-| Review console | Console tests against the real api app in-process + invariant | EV-15, EV-16 |
+| Test console | Console tests against the real api app in-process + invariant | EV-15, EV-16 |
 
 ## Lint & types
 

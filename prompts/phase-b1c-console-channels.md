@@ -14,7 +14,8 @@ FR-15, FR-17, FR-18, FR-20, FR-22, NFR-9** and **EV-9, EV-12, EV-13, EV-15**, an
 **§7, §8, §13, §14.4, §19 items 56 and 59** and all of **§20** before writing code, then
 `CLAUDE.md` and `.claude/rules/`. This phase builds the pages on which staff connect the
 channels, review the campaign agent's proposals, and send the notifications that the ticket
-system will send later. It builds no campaign page.
+system will send later. It builds no campaign page. The console is a test and operator tool, not the screen of the centre's staff (requirements
+D11): build every function, and keep the pages plain.
 
 ### Context (what Phase A and B.1a delivered — you can rely on this)
 
