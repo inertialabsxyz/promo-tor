@@ -1,8 +1,8 @@
 # Promo-tor — Architecture
 
 **Project:** promo-tor
-**Version:** 0.2 (Phase A as built)
-**Date:** 2026-10-03
+**Version:** 0.3 (Phase A as built; Phase B.1 specified)
+**Date:** 2026-10-06
 **Companion to:** `promo-tor-requirements.md` (referred to below as "requirements")
 
 This document fixes *how* promo-tor is built: the stack, the package layout, the data model and
@@ -12,6 +12,9 @@ document makes a choice the requirements leave open, it is listed in §19 for co
 Phase A (A.1 to A.8) is built, and this document describes it as built. `requirements-trace.md`
 names the module and the test for each requirement. `deployment.md` tells how to put it into
 operation.
+
+Phase B.1 (the review console, requirements D11) is specified in §20 and is **not built yet**.
+Where another section names the console, it says so.
 
 ---
 
@@ -33,6 +36,15 @@ ticket system ──API + signed webhooks──▶ api ──▶ Postgres (Neon)
 
 All state is in Postgres. Neither process holds state in memory between requests or ticks, so
 both survive restarts (NFR-2).
+
+Phase B.1 adds a third process from the same image (§20):
+
+- **console** — the review screen. It is a client of the api like any other: it calls `/v1`
+  over HTTP and has no connection to Postgres (D11, NFR-9).
+
+```
+staff browser ──pages + forms──▶ console ──API + signed webhooks──▶ api
+```
 
 ---
 
@@ -56,7 +68,8 @@ both survive restarts (NFR-2).
 | Logging / metrics | `structlog`, `prometheus-client` | NFR-5 |
 | Quality gate | `ruff`, `mypy --strict`, `pytest` + `pytest-asyncio`, via `make check` | `.claude/rules/testing.md` |
 | Local / test database | Postgres in Docker Compose | the test suite runs offline against it; the same Compose file also runs the migration step, the api and the worker (§18) |
-| Packaging | Docker (one image, two commands) | NFR-7 |
+| Console (B.1) | A second FastAPI app that serves Jinja2 pages; a session cookie signed with HMAC (standard library); `httpx` to call the api | D11; §20. No JavaScript build step |
+| Packaging | Docker (one image; two commands, and a third for the console) | NFR-7 |
 
 ---
 
@@ -105,8 +118,12 @@ src/promotor/
   metrics/service.py        sales intake, metric collection (§14.1)         A.7
   agent/model.py, tools.py, prompt.py, runner.py, triggers.py  (§14)        A.7
   proposals/service.py      create, accept, reject, expire (§14.4)          A.7
+  signing.py                webhook signature (§8), no database import      B.1
+  console/app.py, settings.py, auth.py, client.py, pages.py  (§20)          B.1
+  console/templates/, console/static/                                       B.1
 tests/unit/, tests/integration/, tests/invariants/, tests/fakes/            each phase adds its own files
 tests/eval/                 agent golden set and eval tests (§14.5)         A.7
+tests/console/              console tests (§20.6)                           B.1
 ```
 
 ### 3.1 Stubs and pre-wiring
@@ -168,6 +185,9 @@ Alembic migration and updates this document in the same PR.
   and must not pull in the runner and its tools with it.
 - `channels/*` never import `approvals/`, `scheduler/` or `publisher/`.
 - Only `publisher/pipeline.py` calls `ChannelAdapter.publish`.
+- `console/` (B.1) imports only `console/`, `signing` and `schemas/` (the request and response
+  models of the API). It never imports `db/`, `runtime`, `config`, `auth` or a service package,
+  and no other package imports `console/`. A test enforces this (EV-15).
 
 ---
 
@@ -293,6 +313,9 @@ The OAuth callback carries neither: the platform's redirect is tied to the organ
 OpenAPI document, `GET /openapi.json`: it describes the contract and holds no data. The
 interactive documentation pages that FastAPI can serve (`/docs`, `/redoc`) are not served: a user
 interface is out of scope for Phase A (requirements §3).
+
+The console (B.1, §20) is not a part of this API. Its own process serves its pages on its own
+address, and it calls the paths below as any client does. B.1 adds no path to this table.
 
 **Errors.** `{ "error": "<code>", "details": ... }` with: `400` validation (never `422`),
 `401` bad or missing key or signature, `404` not found in this organisation, `409` state or
@@ -803,6 +826,14 @@ The evals follow the template's convention: pytest over a golden set, kept out o
   cost; NFR-5),
   `metrics_refresh_seconds` (21600), `metrics_window_days` (14).
 
+The console (B.1) has its own class, `console.settings.ConsoleSettings`, with the prefix
+`PROMOTOR_CONSOLE_`. It reads none of the fields above, and the api and the worker read none
+of these:
+
+- **Console:** `api_base_url`, `api_key`, `inbound_webhook_secret` (for the host stand-in,
+  §20.4), `testers` (`name:code` pairs with a comma between them), `session_secret`,
+  `session_seconds` (604800).
+
 ---
 
 ## 16. Observability
@@ -846,6 +877,7 @@ counters are incremented — on `Settings.worker_metrics_port`.
 | EV-1, EV-2, EV-5, EV-6, EV-7 | A.2 |
 | EV-8 | A.3 to A.6, one module per channel |
 | EV-11, EV-12, EV-13, EV-14 | A.7 |
+| EV-15, EV-16 (and `test_ev09_console.py`) | B.1 |
 
 ---
 
@@ -859,6 +891,10 @@ query after a pause can be slow: connections are opened with a retry.
 The worker is a continuous process, so the host must keep it in operation between requests. The
 production host is Fly.io: `fly.toml` runs the api and the worker as two process groups of the
 one image, and the migration step as the release command (`deployment.md` §9).
+
+Phase B.1 adds a third command, `uvicorn promotor.console.app:create_app --factory`. It needs
+only the console settings (§15): it has no database URL and no encryption key. On Fly the
+console is a second app from the same image, with its own public address (§19 item 55).
 
 `docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
 runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
@@ -1056,3 +1092,131 @@ These go beyond what the requirements state. Each is built as described unless c
     ciphertext for as long as the old key is listed; a credential moves to the new key when it is
     next saved (a token refresh, a reconnect, `set-webhook`). There is no command that
     re-encrypts everything, so an old key is retired by hand (`deployment.md` §5).
+52. **The tester login follows the promo-kit console** (§20.2; requirements FR-21). A name is
+    1 to 32 characters of lower-case letters, digits, `_` and `-`. An access code has at least
+    16 characters and the session key at least 32. A session lasts seven days.
+53. **The tester's name is the `X-Actor` value** of each call the console makes (§20.2). The
+    audit trail and each approval thus show the name, not a user account.
+54. **The console is a package in this repository and a command of the same image** (§20.1),
+    not a separate repository. Its separation from the api is the import rule of §3.2 and its
+    own process, which EV-15 checks.
+55. **On Fly the console is a second app** (§18), with its own `fly` configuration file. The
+    public ports of one Fly app go to one service, and that service is the api.
+56. **The console holds the organisation's inbound webhook secret** (§20.4), because it signs
+    the host stand-in forms of FR-22. The secret is removed from the console with those forms.
+57. **The console does not receive the outbound webhooks** (§20.3). It reads the API again on
+    each page load. The organisation's host webhook URL stays unset until the ticket system
+    connects.
+58. **The browser gets the poster through the console** (§20.3). The console reads
+    `GET /v1/blobs/{sha256}` with its API key and passes the image on, so the browser needs no key.
+59. **After OAuth consent the browser stays on the api's JSON answer** (§20.3; requirements §10
+    item 13). Staff go back to the console by hand. A return address is a change to §7.
+60. **The webhook signature function moves to `signing.py`** (§20.1). `auth.py` imports the
+    database models, so the console cannot import it. `auth.py` uses the moved function; the
+    signature format (§8) does not change.
+
+---
+
+## 20. Review console (B.1)
+
+**Not built yet.** This section specifies requirements D11, FR-20, FR-21, FR-22 and NFR-9.
+
+### 20.1 Process and boundary
+
+- `console/app.py` has `create_app()`, a FastAPI app of its own. The third command of the image
+  runs it (§18). It registers no router of `api/`, and `api/app.py` registers none of its routes.
+- `console/client.py` is the only module that calls the api. It uses `httpx.AsyncClient` with
+  `ConsoleSettings.api_base_url`, sends `Authorization: Bearer <api_key>` and, for a signed-in
+  tester, `X-Actor: <name>`.
+- The console keeps no state of its own. It has no database, no file store and no cache: each
+  page reads the api again. A session is in the signed cookie only.
+- The console imports the API's request and response models from `schemas/`, so a change to the
+  contract fails its type-check. It imports nothing else from the api (§3.2).
+- `signing.py` holds `sign` (§8), moved from `auth.py` so that the console can sign without a
+  database import.
+
+### 20.2 Login (FR-21)
+
+- `ConsoleSettings.testers` holds `name:code` pairs. The login page takes a name and a code and
+  compares the code in constant time, also for a name that is not in the list.
+- The session cookie holds the name, an expiry time and an HMAC of the two, made with
+  `session_secret` and that tester's code. Thus a tester who is removed, or whose code changes,
+  loses access immediately. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
+- Each route except `GET /login`, `POST /login`, `GET /healthz` and `/static/*` needs a valid
+  session. A page request without one is sent to the login page; a form post without one is a `401`.
+- Each form carries a token derived from the session. A `POST` without a valid token is a `403`.
+  No `GET` route changes state.
+- `create_app()` raises an error if `testers` is empty, if a name or a code does not agree with
+  §19 item 52, or if `session_secret` is too short. The console does not start without a login.
+- The login is for the test period (requirements D11). Nothing outside `console/auth.py` knows
+  how a tester signs in, so a different login replaces that one module.
+
+### 20.3 Pages and the calls they make (FR-20)
+
+| Page or action | Calls (§7) |
+|---|---|
+| Campaign list | `GET /campaigns` |
+| New campaign: a form with the event fields and an optional `email_list_id` | `POST /campaigns` |
+| One campaign: each item with its content, poster, status, slot, published link and failure code | `GET /campaigns/{id}`, `GET /blobs/{sha256}` |
+| Versions of an item | `GET /items/{id}/versions` |
+| Edit an item; regenerate an asset | `PUT /items/{id}/content`; `POST /campaigns/{id}/assets/{asset}/regenerate` |
+| Approve an item | `POST /items/{id}/approve` |
+| Set a slot, publish now | `PUT /items/{id}/schedule` |
+| Pause, resume, cancel an item | `POST /items/{id}/pause`, `/resume`, `/cancel` |
+| Kill switch for an event | `POST /events/{host_event_ref}/cancel-pending` |
+| Connections: status, connect email, connect X or Instagram, disconnect | `GET /connections`, `PUT /connections/email`, `POST /connections/{channel}/oauth/start`, `DELETE /connections/{channel}` |
+| Proposals: list, accept, reject | `GET /campaigns/{id}/proposals`, `POST /proposals/{id}/accept`, `/reject` |
+
+- **Manual event entry.** The form has promo-kit's event fields (§7). The console makes the
+  `host_event_ref` from the title and a short random part; staff do not type it. `eventDate` is
+  typed as a local date and time with a time zone, and sent with its UTC offset.
+- **Approval.** The approve form carries the `content_hash` and the `facts_version` of the item
+  as the page showed them, and the console sends exactly those values. It never reads the item
+  again to fill them in: that would approve content that the member of staff did not see (D2).
+  A `409` is shown as "the content changed, look again", with the current content.
+- **Errors.** The console shows the api's error code and its details. A `502` (promo-kit) is
+  shown as "try again". The console never shows a secret, and the api never sends one (EV-9).
+- **Connecting X or Instagram.** The console calls `oauth/start` and sends the browser to the
+  `authorization_url`. The platform sends the browser back to the api's callback, not to the
+  console (§19 item 59).
+- **Results.** The campaign page shows the current state on each load (§19 item 57).
+
+The console does not have the organisation kill switch (`POST /organisation/cancel-pending`):
+FR-20 names the kill switch for an event only.
+
+### 20.4 Host stand-in (FR-22)
+
+Two forms, for the time before the ticket system is connected:
+
+- **Event change** — `updated` (with the changed event fields), `cancelled` or `sold_out` →
+  `POST /events/{host_event_ref}/changes`, with a new `delivery_id` for each submission.
+- **Sales snapshot** — tickets sold and capacity → `POST /events/{host_event_ref}/sales`.
+
+The console signs the body with `ConsoleSettings.inbound_webhook_secret` (§8) and sends the API
+key with it, exactly as the host will. The api cannot tell the console from the host. These
+forms and the secret are removed when the ticket system sends these notifications.
+
+### 20.5 What the console must not do
+
+- Read or write the database, or call a service function (EV-15).
+- Put the API key, the webhook secret, an access code or the session key in a page, a response,
+  a cookie value that can be read, or a log (EV-9).
+- Change the content, the hash or the facts version between what the page showed and what the
+  approve call sends (D2).
+- Accept recipient data: the event form has only the fields of §7 (EV-10).
+
+### 20.6 Tests
+
+`tests/console/` drives the console app with `httpx`. Its client is given an
+`httpx.ASGITransport` to the real api app in the same process, with the fakes of §17, so the
+tests prove the two apps together and nothing listens on a port.
+
+- **EV-15** `tests/invariants/test_ev15_console_is_a_client.py` — the import rule of §3.2; and
+  for each action of §20.3 and §20.4, the call that reaches the api is the one in the table.
+- **EV-16** `tests/invariants/test_ev16_console_login.py` — each route without a session, with
+  a forged, expired or removed tester's session, and each `POST` without its token; the start
+  with no testers.
+- **EV-9** `tests/invariants/test_ev09_console.py` — no configured secret is in a page, a
+  response header or a log line.
+- One end-to-end test takes an event from the form to a published item on the fake channel
+  through the console only.

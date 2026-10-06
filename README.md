@@ -25,7 +25,7 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 ## Status
 
 **Phase A is built** (requirements §13): phases A.1 to A.7, and the A.8 integration phase that
-checked them together. promo-tor is embedded in the ticket system, which is its only client.
+checked them together. Phase A is the API only; it has no user interface.
 
 - Campaigns, edits and versions, approvals, event-change intake, the audit trail and host webhooks
   operate end to end.
@@ -37,7 +37,9 @@ checked them together. promo-tor is embedded in the ticket system, which is its 
   [`docs/requirements-trace.md`](docs/requirements-trace.md). The same document lists the open
   items before go-live.
 
-Phase B (a standalone UI and login, self-service onboarding) is not started.
+Phase B.1 is specified and not built: promo-tor's own review screen (the console) with a tester
+login, for one organisation (requirements D11, architecture §20). The ticket system connects
+after that. The rest of Phase B (a production login, self-service onboarding) is not planned.
 
 | Document | Contents |
 |---|---|
@@ -111,8 +113,9 @@ ticket system ──event + change webhooks──▶ promo-tor ──generate / 
       └──── edit / approve (API) ──────────────┤──▶ landing page host · email provider · X · Instagram
 ```
 
-promo-tor starts embedded in the ticket system, which hosts the review UI and is its only client.
-Its API is designed so it can later run standalone with its own UI.
+The API is the complete product. The review screen is promo-tor's own console (Phase B.1), which
+is a client of the API. The ticket system is a second client: it opens the console with a link
+and sends the event changes.
 
 ## Contributing
 
