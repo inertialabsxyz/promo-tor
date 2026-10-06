@@ -262,7 +262,7 @@ Each of these is a call to the public API (NFR-9). The console adds no action th
 10. **Sales pace signal** — *working default:* the host sends tickets sold, capacity and an as-of time. How often is the host's choice.
 11. **Proposal notifications** — *working default:* the host webhook only. Should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
 12. **The console after the test period** — it is removed from the internet before public testing (D11). *Working default:* the operator runs it on a local machine when it is necessary, with the same tester login. A console on a server behind an access service is the alternative.
-13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* staff go back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
+13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* the tester goes back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
 
 "Working default" items are built as configuration with the stated default and still need confirming; the architecture doc (§19) lists them with the other choices made there.
 
