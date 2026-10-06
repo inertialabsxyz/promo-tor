@@ -27,6 +27,10 @@ promo-tor is one container image that you run as two processes (architecture §1
 
 Build the image with `docker build -t promo-tor .`.
 
+The host must keep the worker in operation all the time. A platform that runs a container only
+while it handles a request (for example a Vercel container Function) can run the api, but not
+the worker. The production host is Fly.io (§9).
+
 ---
 
 ## 2. Environment variables
@@ -320,3 +324,77 @@ publish to a real platform).
 4. Publish one post to X and one post to Instagram, then delete them on the platform.
 5. Send a signed `cancelled` webhook for a test event and make sure that its pending items are
    `cancelled`.
+
+---
+
+## 9. Host: Fly.io
+
+The production host is Fly.io. `fly.toml` in the repository root is the configuration. It maps
+§1 to Fly as follows:
+
+| §1 | `fly.toml` |
+|---|---|
+| The image | `[build]`: Fly builds the `Dockerfile`. |
+| **api** | The `api` process group. `[http_service]` sends the public HTTPS traffic to port 8000 and uses `GET /healthz` as the health check. Fly does not stop it when it is idle. |
+| **worker** | The `worker` process group. It has no service, so it gets no traffic and Fly does not stop it. |
+| **migration step** | `[deploy] release_command`. Fly runs it in a temporary Machine before each release. If it fails, the release stops and the old Machines stay in operation. |
+
+`fly.toml` sets `PROMOTOR_ENVIRONMENT=production`. All other variables are secrets.
+
+### 9.1 Create the app (one time)
+
+```bash
+fly auth login
+fly apps create promo-tor
+```
+
+- An app name is unique across Fly. If `promo-tor` is not available, use a different name and
+  put it in `app` in `fly.toml`.
+- The public address is `https://<app name>.fly.dev`.
+- Set `primary_region` in `fly.toml` to the Fly region nearest the Neon database (§3).
+
+### 9.2 Set the secrets
+
+Set the variables of §2.1, of §2.2 for each channel that you use, and of §2.3 if the agent is on.
+`--stage` stores a value and does not start a release.
+
+```bash
+fly secrets set --stage \
+  PROMOTOR_DATABASE_URL='<pooled URL>' \
+  PROMOTOR_DATABASE_URL_DIRECT='<direct URL>' \
+  PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS='<key>' \
+  PROMOTOR_PROMOKIT_BASE_URL='<promo-kit address>' \
+  PROMOTOR_PROMOKIT_API_KEY='<key>' \
+  PROMOTOR_OAUTH_REDIRECT_BASE_URL='https://<app name>.fly.dev'
+```
+
+- The migration step and the two process groups get the same secrets.
+- Fly does not show the value of a secret after you set it. Keep the encryption key in your own
+  secret store too (§5).
+- Do not put a secret in the `[env]` section of `fly.toml`.
+
+### 9.3 Release
+
+```bash
+fly deploy --ha=false
+fly scale count api=1 worker=1    # only if `fly status` shows a different number
+fly status
+curl -s https://<app name>.fly.dev/healthz        # {"status":"ok"}
+```
+
+- `--ha=false` starts one Machine for each process group. Without it, Fly starts two api
+  Machines. One worker is sufficient; a second worker is safe (§1).
+- Each release runs the migration step first (§4). You do not run it by hand.
+- Releases are manual. No CI job runs `fly deploy`.
+
+### 9.4 Operate
+
+```bash
+fly ssh console -g api -C "python -m promotor.admin create-org --name 'My centre'"   # §7
+fly logs
+fly secrets set PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS='<new key>,<old key>'           # §5
+```
+
+- A `fly secrets set` without `--stage` starts the Machines again with the new value. This is
+  safe: all state is in Postgres (§1).
+- After the first release, do the checks before go-live (§8).
