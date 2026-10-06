@@ -1,7 +1,7 @@
 """The container image, the local stack and the Fly.io configuration (architecture §18; NFR-7).
 
 `make check` runs offline, so it cannot build the image. These tests check what the image, the
-Compose file and `fly.toml` say against the code: one image, a migration step
+Compose file, `fly.toml` and `fly.console.toml` say against the code: one image, a migration step
 first, then the api and the worker, and the console as a third command with its own settings only.
 """
 
@@ -15,6 +15,7 @@ import yaml
 
 from promotor import worker
 from promotor.api.app import create_app
+from promotor.console import urls as console_urls
 from promotor.console.app import create_app as create_console_app
 from promotor.console.auth import build_auth
 from promotor.console.settings import ConsoleSettings
@@ -43,6 +44,10 @@ def _compose() -> dict[str, Any]:
 
 def _fly() -> dict[str, Any]:
     return tomllib.loads((ROOT / "fly.toml").read_text())
+
+
+def _fly_console() -> dict[str, Any]:
+    return tomllib.loads((ROOT / "fly.console.toml").read_text())
 
 
 def _console_environment() -> dict[str, str]:
@@ -178,3 +183,46 @@ def test_fly_runs_in_production_mode_and_holds_no_secret() -> None:
     fly = _fly()
     # Production mode makes the fake channel unavailable; the secrets are set with `fly secrets`.
     assert fly["env"] == {"PROMOTOR_ENVIRONMENT": "production"}
+
+
+def test_fly_runs_the_console_as_a_second_app_with_no_release_command_and_no_secret() -> None:
+    fly, console = _fly(), _fly_console()
+    # A second app from the same image (architecture §19 item 55).
+    assert console["app"] != fly["app"]
+    assert console["build"] == fly["build"]
+    assert console["primary_region"] == fly["primary_region"]
+    # One process: the third command of the image.
+    assert console["processes"] == {"console": " ".join(CONSOLE_COMMAND)}
+    # The console has no database, thus no migration step.
+    assert "deploy" not in console
+    # The only value in the file is the public address of the api app. Each other console
+    # setting is a secret, set with `fly secrets`.
+    assert console["env"] == {f"{CONSOLE_PREFIX}API_BASE_URL": f"https://{fly['app']}.fly.dev"}
+    assert set(console) == {
+        "app",
+        "primary_region",
+        "build",
+        "env",
+        "processes",
+        "http_service",
+        "vm",
+    }
+
+
+def test_fly_sends_traffic_to_the_console_and_checks_its_health() -> None:
+    service = _fly_console()["http_service"]
+    assert service["processes"] == ["console"]
+    assert service["internal_port"] == CONSOLE_PORT
+    # The session cookie is `Secure`, so the console is served over HTTPS only.
+    assert service["force_https"] is True
+    # The console keeps no state: a stopped Machine starts again for the next request.
+    assert service["auto_start_machines"] is True
+    assert [(check["method"], check["path"]) for check in service["checks"]] == [
+        ("GET", console_urls.HEALTHZ)
+    ]
+    assert "services" not in _fly_console()
+
+
+def test_the_api_app_on_fly_does_not_run_the_console() -> None:
+    # `fly.toml` does not change for the console: it has no console process and no console value.
+    assert "console" not in (ROOT / "fly.toml").read_text().lower()
