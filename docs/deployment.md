@@ -336,7 +336,7 @@ The production host is Fly.io. `fly.toml` in the repository root is the configur
 |---|---|
 | The image | `[build]`: Fly builds the `Dockerfile`. |
 | **api** | The `api` process group. `[http_service]` sends the public HTTPS traffic to port 8000 and uses `GET /healthz` as the health check. Fly does not stop it when it is idle. |
-| **worker** | The `worker` process group. It has no service, so it gets no traffic and Fly does not stop it. |
+| **worker** | The `worker` process group. It has no service, so it gets no traffic and Fly does not stop it. `[[restart]]` makes Fly start it again each time its process stops. |
 | **migration step** | `[deploy] release_command`. Fly runs it in a temporary Machine before each release. If it fails, the release stops and the old Machines stay in operation. |
 
 `fly.toml` sets `PROMOTOR_ENVIRONMENT=production`. All other variables are secrets.
@@ -382,8 +382,8 @@ fly status
 curl -s https://<app name>.fly.dev/healthz        # {"status":"ok"}
 ```
 
-- `--ha=false` starts one Machine for each process group. Without it, Fly starts two api
-  Machines. One worker is sufficient; a second worker is safe (§1).
+- `--ha=false` starts one Machine for each process group. Without it, Fly makes two api
+  Machines and a standby worker Machine. One worker is sufficient; a second worker is safe (§1).
 - Each release runs the migration step first (§4). You do not run it by hand.
 - Releases are manual. No CI job runs `fly deploy`.
 
