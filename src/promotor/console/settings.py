@@ -16,6 +16,10 @@ class ConsoleSettings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # A validation error shows no value. Without this, the error for an absent variable
+        # shows the start and the end of all the values that were read, the secrets included,
+        # and the start-up error goes to the log of the process (EV-9).
+        hide_input_in_errors=True,
     )
 
     # The address of the api, without `/v1`.

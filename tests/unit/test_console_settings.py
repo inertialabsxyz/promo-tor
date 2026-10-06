@@ -106,3 +106,20 @@ def test_the_example_file_has_each_console_variable_with_no_value() -> None:
         assert len(lines) == 1, name
         # A commented-out line shows a default; every other line has no value.
         assert lines[0].startswith("# ") or lines[0] == name, lines[0]
+
+
+@pytest.mark.parametrize("absent", ["API_BASE_URL", "API_KEY", "INBOUND_WEBHOOK_SECRET"])
+def test_no_part_of_a_secret_is_in_the_error_for_an_absent_value(
+    environment: pytest.MonkeyPatch, absent: str
+) -> None:
+    # The start-up error goes to the log of the process. Without `hide_input_in_errors`,
+    # pydantic shows there the start and the end of all the values that it read (EV-9).
+    environment.delenv(f"PROMOTOR_CONSOLE_{absent}")
+    with pytest.raises(ValidationError) as raised:
+        ConsoleSettings()
+    shown = f"{raised.value} {raised.value!r}"
+    assert absent.lower() in shown
+    assert "input_value" not in shown
+    for name in ("API_KEY", "INBOUND_WEBHOOK_SECRET", "TESTERS", "SESSION_SECRET"):
+        value = ENVIRONMENT[f"PROMOTOR_CONSOLE_{name}"]
+        assert value[:8] not in shown and value[-8:] not in shown, name
