@@ -24,8 +24,9 @@ replacement. Nothing it proposes goes out until staff accept it; accepting is th
 
 ## Status
 
-**Phase A is built** (requirements §13): phases A.1 to A.7, and the A.8 integration phase that
-checked them together. Phase A is the API only; it has no user interface.
+**Phase A and Phase B.1 are built** (requirements §13). Phase A is the API: phases A.1 to A.7,
+and the A.8 integration phase that checked them together. Phase B.1 is the test console: phases
+B.1a to B.1c, and the B.1d integration phase.
 
 - Campaigns, edits and versions, approvals, event-change intake, the audit trail and host webhooks
   operate end to end.
@@ -37,17 +38,21 @@ checked them together. Phase A is the API only; it has no user interface.
   [`docs/requirements-trace.md`](docs/requirements-trace.md). The same document lists the open
   items before go-live.
 
-Phase B.1 is specified and not built: a test console with a tester login, for one organisation
-(requirements D11, architecture §20). It proves promo-tor before the ticket system changes.
-The review screen for staff is then built in the ticket system. The rest of Phase B
-(self-service onboarding) is not planned.
+- The test console has a tester login and serves one organisation (requirements D11,
+  architecture §20). A tester types in an event, then reviews, approves, schedules and follows
+  the campaign. The console is a client of the API and nothing more.
+
+The console proves promo-tor before the ticket system changes. It is a test and operator tool:
+its Fly app is for the test period only, and after that the operator runs it on a local machine
+([`docs/deployment.md`](docs/deployment.md) §10). The review screen for staff is then built in
+the ticket system. The rest of Phase B (self-service onboarding) is not planned.
 
 | Document | Contents |
 |---|---|
 | [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) | What and why. Open decisions in §10, delivery plan in §13. |
 | [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md) | Stack, data model, API contract. |
 | [`docs/requirements-trace.md`](docs/requirements-trace.md) | Each requirement, its module and its test. |
-| [`docs/deployment.md`](docs/deployment.md) | Environment variables, database, encryption key, channel setup, the Fly.io host. |
+| [`docs/deployment.md`](docs/deployment.md) | Environment variables, database, encryption key, channel setup, the Fly.io host, the console. |
 | [`prompts/`](prompts/README.md) | The phased build briefs. |
 
 ## Running it locally
@@ -56,7 +61,7 @@ The review screen for staff is then built in the ticket system. The rest of Phas
 
 ```bash
 cp .env.example .env    # set PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS and PROMOTOR_PROMOKIT_API_KEY
-docker compose up -d    # Postgres, the migration step, the api on :8000 and the worker
+docker compose up -d    # Postgres, the migration step, the api on :8000, the worker, the console on :8080
 curl -s localhost:8000/healthz                                   # {"status":"ok"}
 docker compose exec api python -m promotor.admin create-org --name "My centre"
 ```
@@ -65,6 +70,11 @@ The last command prints an API key one time. Without `PROMOTOR_ENABLED_CHANNELS`
 each item to a recording fake channel, so nothing is published. promo-kit is not part of the
 stack: by default the stack looks for it on your machine at port 8001
 (`PROMOTOR_PROMOKIT_BASE_URL` changes this).
+
+The console is at `http://localhost:8080`, with a test tester whose name and access code are in
+`docker-compose.yml`. Give it the API key of your organisation as
+[`docs/deployment.md`](docs/deployment.md) §8 tells you. Use Chrome or Firefox: Safari does not
+send the session cookie to `http://localhost`.
 
 ### For development
 
@@ -76,6 +86,7 @@ make db-up && make migrate
 make check              # lint + type-check + tests, including the invariants
 python -m promotor.admin create-org --name "My centre"   # prints an API key, once
 make run                # the API on :8000; `make worker` runs the worker
+make console            # the console on :8080; it needs the PROMOTOR_CONSOLE_* settings
 ```
 
 Settings come from `PROMOTOR_*` environment variables or a `.env` file; `.env.example` lists
@@ -115,7 +126,8 @@ ticket system ──event + change webhooks──▶ promo-tor ──generate / 
 ```
 
 The API is the complete product. promo-tor's own console (Phase B.1) is a test and operator
-tool, and a client of the API. The ticket system is the client that staff use: it has the
+tool, and a client of the API: a second process of the same image, with no connection to the
+database. The ticket system is the client that staff use: it has the
 review screen and sends the event changes.
 
 ## Contributing

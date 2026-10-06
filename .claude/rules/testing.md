@@ -11,7 +11,7 @@ staff to accept or reject. See `docs/promo-tor-requirements.md`.
 make check       # CI gate: lint + type-check + test (must pass before every commit)
 make lint        # ruff format --check + ruff check
 make typecheck   # mypy over the package
-make test        # all tests: unit + integration + invariants
+make test        # all tests: unit + integration + invariants + console
 make test-unit   # pytest tests/unit  (pure functions, no network)
 make test-eval   # pytest tests/eval  (agent golden set; calls the real model; not in make check)
 make fix         # ruff format + ruff check --fix (auto-fix safe issues)
@@ -50,7 +50,7 @@ If a behaviour genuinely cannot be exercised without infrastructure that is unav
 (e.g. a real platform's OAuth consent screen), document why in the PR description. This should be
 rare.
 
-## Three test patterns
+## Four test patterns
 
 **Unit tests** — `tests/unit/`, importing the module under test. Use for logic that can run
 without network: content hashing, approval validity, schedule offset calculation, time-zone
@@ -62,10 +62,22 @@ faked. Use for: campaign creation, edit/approve flows, event-change webhooks, me
 proposal accept/reject, auth rejection, outbound host webhooks and the response-contract shape.
 
 **Invariant tests** — `tests/invariants/`, one module per invariant in requirements §12
-(`test_ev<NN>_<name>.py`; EV-8, EV-9 and EV-10 also have one module per channel or area, e.g.
-`test_ev08_x.py`, so parallel phases never edit the same file). Drive
+(`test_ev<NN>_<name>.py`; EV-8, EV-9, EV-10 and EV-15 also have one module per channel or area,
+e.g. `test_ev08_x.py`, so parallel phases never edit the same file). Drive
 the scheduler and the campaign agent with a controlled clock, fake channels that record every
 call and a scripted fake model, then assert on what was (and was not) published.
+
+EV-15 has one module for each area of the console: `test_ev15_console_is_a_client.py` (the import
+rule and each call of the API client), `test_ev15_console_campaigns.py` (the campaign pages) and
+`test_ev15_console_channels.py` (the connection, proposal and host stand-in pages). The console's
+part of EV-9 is `test_ev09_console.py`. A module in `tests/invariants/` gets the console fixtures
+with `from tests.console.conftest import *  # noqa: F403`.
+
+**Console tests** — `tests/console/`, driving the console app with `httpx`, with its API client
+connected to the real api app in the same process (architecture §20.6). Nothing listens on a
+port. Use for: each page and action, the login, the links between the pages, and whole campaigns
+through the console only (`test_console_end_to_end.py`), which may move the clock, run the
+worker's tick and script the agent's fake model, but never calls the api directly.
 
 | Invariant | Asserts | Requirement |
 |---|---|---|
