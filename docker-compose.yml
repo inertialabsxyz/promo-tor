@@ -1,7 +1,9 @@
-# The local stack: Postgres, the migration step, the api and the worker (architecture §18).
+# The local stack: Postgres, the migration step, the api, the worker and the console
+# (architecture §18).
 #
 #   make db-up              only Postgres — what the test suite needs
-#   docker compose up -d    everything; the api is on http://localhost:8000
+#   docker compose up -d    everything; the api is on http://localhost:8000 and the console is
+#                           on http://localhost:8080
 #
 # Local only. The api and the worker read `.env` if there is one (see .env.example). Without
 # PROMOTOR_ENABLED_CHANNELS, every item goes to the recording fake channel, so nothing is
@@ -61,6 +63,39 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
+
+  # The console: the third command of the same image (architecture §18, §20). It is a client of
+  # the api and nothing more, so it does not have the `x-app` block: it gets no database URL, no
+  # encryption key and no `.env` file.
+  #
+  # The tester and the session key are test values for this machine only. NOT FOR PRODUCTION:
+  # all persons can read them here. The port is open to this machine only.
+  #
+  # The API key and the inbound webhook secret are those of an organisation of this stack. Put
+  # them in `.env` after `create-org`, then start the service again (docs/deployment.md §8).
+  # Until then the login page operates, and the other pages show the api's refusal.
+  console:
+    build: .
+    command:
+      - uvicorn
+      - promotor.console.app:create_app
+      - --factory
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --no-access-log
+    environment:
+      PROMOTOR_CONSOLE_API_BASE_URL: http://api:8000
+      PROMOTOR_CONSOLE_API_KEY: ${PROMOTOR_CONSOLE_API_KEY:-not-set-make-an-organisation-first}
+      PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET: ${PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET:-not-set-make-an-organisation-first}
+      # Sign in with the name `tester` and this access code.
+      PROMOTOR_CONSOLE_TESTERS: tester:local-test-code-not-for-production
+      PROMOTOR_CONSOLE_SESSION_SECRET: local-test-session-key-not-for-production
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      - api
 
 volumes:
   promotor-db:

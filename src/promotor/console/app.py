@@ -46,13 +46,11 @@ _ERROR_TITLES = {
     403: "The form is not valid",
     404: "Not found",
     405: "Not found",
-    501: "Not built yet",
 }
 _ERROR_TEXTS = {
     401: "There is no valid session. Sign in, then do the action again.",
     403: "The form did not come from a current page of the console. Load the page again, "
     "then send the form again.",
-    501: "This page is a part of the console that is not built yet.",
 }
 
 log = logging.getLogger(__name__)

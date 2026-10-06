@@ -1,0 +1,47 @@
+# The promo-tor console on Fly.io (docs/deployment.md §10): a second app from the same image, with
+# its own public address (architecture §18, §19 item 55). The api and the worker are in fly.toml.
+#
+# The console is a test and operator tool. This app is for the test period only: remove it before
+# public testing (docs/deployment.md §10.5).
+#
+# Always give `-c fly.console.toml` to `fly deploy`. Without it, Fly uses fly.toml.
+#
+# Secrets are not in this file. Set them with `fly secrets set` (docs/deployment.md §10.4).
+# `app` is the name of the Fly app, and it is part of the public address: change it if the name
+# is not available.
+app = "promo-tor-console"
+# The same region as the api.
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+# There is no [deploy] section: the console has no database, thus no migration step.
+
+[env]
+  # The public address of the api app (`app` in fly.toml), without /v1. This is not a secret.
+  PROMOTOR_CONSOLE_API_BASE_URL = "https://promo-tor.fly.dev"
+
+[processes]
+  console = "uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log"
+
+# The console keeps no state, so Fly can stop it when there are no requests and start it again
+# for the next request.
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  processes = ["console"]
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/healthz"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

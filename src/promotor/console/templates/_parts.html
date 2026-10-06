@@ -21,7 +21,7 @@
 {%- endmacro %}
 
 {#- An error answer of the api (`ApiError`): its code and its details (architecture §20.3,
-    "Errors"). A `502` is shown as "try again". -#}
+    "Errors"). A `502` and an api that does not answer are shown as "try again". -#}
 {% macro api_error(error) -%}
 <div class="alert" role="alert" data-error-code="{{ error.code }}" data-error-status="{{ error.status }}">
   {% if error.try_again %}

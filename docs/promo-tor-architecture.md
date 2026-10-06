@@ -1,7 +1,7 @@
 # Promo-tor — Architecture
 
 **Project:** promo-tor
-**Version:** 0.3 (Phase A as built; Phase B.1 specified)
+**Version:** 0.4 (Phase A and Phase B.1 as built)
 **Date:** 2026-10-06
 **Companion to:** `promo-tor-requirements.md` (referred to below as "requirements")
 
@@ -13,8 +13,8 @@ Phase A (A.1 to A.8) is built, and this document describes it as built. `require
 names the module and the test for each requirement. `deployment.md` tells how to put it into
 operation.
 
-Phase B.1 (the test console, requirements D11) is specified in §20 and is **not built yet**.
-Where another section names the console, it says so.
+Phase B.1 (the test console, requirements D11) is built too (B.1a to B.1d). §20 describes it
+as built.
 
 ---
 
@@ -901,16 +901,22 @@ The worker is a continuous process, so the host must keep it in operation betwee
 production host is Fly.io: `fly.toml` runs the api and the worker as two process groups of the
 one image, and the migration step as the release command (`deployment.md` §9).
 
-Phase B.1 adds a third command, `uvicorn promotor.console.app:create_app --factory`. It needs
+Phase B.1 adds a third command,
+`uvicorn promotor.console.app:create_app --factory --no-access-log`, on port 8080. Without
+`--no-access-log`, uvicorn's access line holds the query of each request. The command needs
 only the console settings (§15): it has no database URL and no encryption key. On Fly the
-console is a second app from the same image, with its own public address (§19 item 55). That
-app is for the test period only: before public testing it is removed, and the operator runs
-the console on a local machine (requirements D11, §10 item 12).
+console is a second app from the same image, with its own public address (§19 item 55):
+`fly.console.toml` has one process group, no release command and no secret, and the console
+calls the api through the public address of the api. That app is for the test period only:
+before public testing it is removed, and the operator runs the console on a local machine
+(requirements D11, §10 item 12; `deployment.md` §10).
 
 `docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
-runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
-routes every item to the fake channel. `deployment.md` gives the environment variables, the Neon
-URLs, key rotation and the setup of R2, Resend, X and Meta.
+runs the release step and exits, then `api` and `worker`, and a `console` service on port 8080
+of the local machine only. The `console` service gets none of the environment of the other
+services, and its tester and session key are test values. Without `PROMOTOR_ENABLED_CHANNELS`
+the stack routes every item to the fake channel. `deployment.md` gives the environment
+variables, the Neon URLs, key rotation, the setup of R2, Resend, X and Meta, and the console.
 
 ---
 
@@ -1136,7 +1142,8 @@ These go beyond what the requirements state. Each is built as described unless c
 
 ## 20. Test console (B.1)
 
-**Not built yet.** This section specifies requirements D11, FR-20, FR-21, FR-22 and NFR-9.
+Built (B.1a to B.1d). This section describes how requirements D11, FR-20, FR-21, FR-22 and
+NFR-9 are built.
 
 The console is a test and operator tool. It is not the review screen of the centre's staff:
 the ticket system builds that screen later, on the same API (requirements D11). Thus the
@@ -1201,7 +1208,8 @@ console has every function that a full campaign needs, and plain pages are suffi
   `proposed_content_hash` as the page showed it, and the console sends that value as
   `content_hash` (EV-12).
 - **Errors.** The console shows the api's error code and its details. A `502` (promo-kit) is
-  shown as "try again". The console never shows a secret, and the api never sends one (EV-9).
+  shown as "try again", and so is an api that does not answer (`api_unreachable`). The console
+  never shows a secret, and the api never sends one (EV-9).
 - **Connecting X or Instagram.** The console calls `oauth/start` and sends the browser to the
   `authorization_url`. The platform sends the browser back to the api's callback, not to the
   console (§19 item 59).
@@ -1236,10 +1244,10 @@ forms and the secret are removed when the ticket system sends these notification
 
 ### 20.6 Tests
 
-`tests/console/` drives the console app with `httpx`. B.1 adds this directory to `make test`,
-and thus to `make check`; the `Makefile` does not run it today. Its client is given an
-`httpx.ASGITransport` to the real api app in the same process, with the fakes of §17, so the
-tests prove the two apps together and nothing listens on a port.
+`tests/console/` drives the console app with `httpx`. `make test` runs this directory, and thus
+`make check` does. Its client is given an `httpx.ASGITransport` to the real api app in the same
+process, with the fakes of §17, so the tests prove the two apps together and nothing listens on
+a port.
 
 - **EV-15** has one module for each area, as EV-8, EV-9 and EV-10 have:
   - `tests/invariants/test_ev15_console_is_a_client.py` — the import rule of §3.2, in both
@@ -1254,5 +1262,11 @@ tests prove the two apps together and nothing listens on a port.
   with no testers.
 - **EV-9** `tests/invariants/test_ev09_console.py` — no configured secret is in a page, a
   response header or a log line.
-- One end-to-end test takes an event from the form to a published item on the fake channel
-  through the console only.
+- `tests/console/test_console_end_to_end.py` runs whole campaigns through the console only, on
+  the fake channel. It makes no direct call to the api; it moves the clock, runs the worker's
+  tick and gives the agent's fake model its script, because the console has no page for these.
+  Its scenarios: an event from the form to each published item, with the link on the campaign
+  page; a date change from the stand-in form; a sell-out, a proposal and its accepted
+  replacement; the kill switch.
+- `tests/console/test_console_links.py` follows each link and each form of each page to a route
+  that is there, and proves that no route answers `501`.

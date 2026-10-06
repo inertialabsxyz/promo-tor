@@ -1,11 +1,12 @@
 # Promo-tor — Deployment
 
 **Project:** promo-tor
-**Date:** 2026-10-03
-**Companion to:** `promo-tor-architecture.md` (§13, §15, §18)
+**Date:** 2026-10-06
+**Companion to:** `promo-tor-architecture.md` (§13, §15, §18, §20)
 
 This document tells you how to put promo-tor into operation: the processes, the environment
 variables, the database, the encryption key and the setup that each external service needs.
+§10 is about the console, which is a test and operator tool and not a part of production.
 
 ---
 
@@ -27,6 +28,10 @@ promo-tor is one container image that you run as two processes (architecture §1
 
 Build the image with `docker build -t promo-tor .`.
 
+The same image has a third command, which runs the console (§10). The console is a client of the
+api. It uses none of the environment variables of the two processes, and it has no connection to
+the database.
+
 The host must keep the worker in operation all the time. A platform that runs a container only
 while it handles a request (for example a Vercel container Function) can run the api, but not
 the worker. The production host is Fly.io (§9).
@@ -37,6 +42,9 @@ the worker. The production host is Fly.io (§9).
 
 Each variable has the prefix `PROMOTOR_`. `.env.example` lists all of them. A variable with no
 value is "not set". Architecture §15 gives the full list with the defaults.
+
+The variables of the console have the prefix `PROMOTOR_CONSOLE_`. They are in §10.1. The api and
+the worker read none of them.
 
 **Never put a real value in the repository.** Put the secrets in the secret store of your
 platform.
@@ -292,7 +300,7 @@ EVAL_MODELS=claude-opus-5-5,claude-sonnet-5-5 make test-eval
 
 ## 8. Run it locally
 
-`docker compose up -d` starts Postgres, the migration step, the api and the worker.
+`docker compose up -d` starts Postgres, the migration step, the api, the worker and the console.
 
 - Without `PROMOTOR_ENABLED_CHANNELS`, each item goes to the recording fake channel. Nothing is
   published.
@@ -312,6 +320,36 @@ Then, with the API key that the command printed:
 1. `POST /v1/campaigns` with an event. The response lists the items.
 2. `POST /v1/items/<id>/approve` with the item's `content_hash` and `facts_version`.
 3. After the next pass of the worker, `GET /v1/items/<id>` shows `"status": "published"`.
+
+### The console in the local stack
+
+The stack runs the console at `http://localhost:8080`, for the local machine only. It has one
+tester, and the values are in `docker-compose.yml`. They are test values, and all persons can
+read them. **Do not use them on a server.**
+
+| Field of the login page | Value |
+|---|---|
+| name | `tester` |
+| access code | `local-test-code-not-for-production` |
+
+The login page operates immediately. The other pages need the API key of an organisation of the
+local stack:
+
+1. Make the organisation with the `create-org` command above.
+2. Put the two values that the console needs in `.env`:
+
+   ```
+   PROMOTOR_CONSOLE_API_KEY=<api_key>
+   PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET=<inbound_webhook_secret>
+   ```
+
+3. Start the console again: `docker compose up -d console`.
+
+- The console service gets only these two values from `.env`. It gets no database URL and no
+  encryption key.
+- Give this console only a key of the local stack. For the api in production, use §10.6.
+- Use Chrome or Firefox. The session cookie is always `Secure`. Chrome and Firefox send such a
+  cookie to `http://localhost`. Safari does not, so in Safari the login does not stay.
 
 ### Checks before go-live
 
@@ -398,3 +436,217 @@ fly secrets set PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS='<new key>,<old key>'      
 - A `fly secrets set` without `--stage` starts the Machines again with the new value. This is
   safe: all state is in Postgres (§1).
 - After the first release, do the checks before go-live (§8).
+
+---
+
+## 10. Console
+
+The console is a test and operator tool (requirements D11, FR-20 to FR-22; architecture §20).
+A signed-in tester types in an event, then reviews, approves, schedules and follows the campaign.
+It is not the review screen of the centre's staff: the ticket system has that screen.
+
+- The console is the third command of the same image:
+  `uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log`.
+  Keep `--no-access-log`. Without it, uvicorn writes the query of each request to the log.
+- The console is a client of the api and nothing more. It needs only the variables of §10.1. Do
+  not give it a database URL or the encryption key.
+- The console keeps no state. You can stop it and start it at any time.
+- `GET /healthz` gives `{"status":"ok"}`. This check needs no login.
+- The console serves one organisation: the organisation of its API key.
+
+**The console can publish to the real accounts of the organisation.** A person who has an access
+code can approve and publish. Give an access code only to a tester.
+
+There are two places to run it:
+
+| When | Where | Section |
+|---|---|---|
+| The test period | A second Fly app, `promo-tor-console`, with its own public address. | §10.4 |
+| After the test period, and before public testing | The local machine of the operator, when it is necessary. The Fly app is removed. | §10.5, §10.6 |
+
+### 10.1 Variables
+
+| Variable | Value |
+|---|---|
+| `PROMOTOR_CONSOLE_API_BASE_URL` | The address of the api, without `/v1`. For example `https://promo-tor.fly.dev`. |
+| `PROMOTOR_CONSOLE_API_KEY` | An API key of the organisation (§10.3). |
+| `PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET` | The inbound webhook secret of the organisation (§10.3). The host stand-in forms sign with it. |
+| `PROMOTOR_CONSOLE_TESTERS` | The testers: `name:code` pairs with a comma between them (§10.2). |
+| `PROMOTOR_CONSOLE_SESSION_SECRET` | The session key: 32 characters or more (§10.2). |
+| `PROMOTOR_CONSOLE_SESSION_SECONDS` | Optional. How long a login stays. The default is `604800` (seven days). |
+
+All of them except the address and the session time are secrets. The console does not start if
+a necessary variable is not set, if there is no tester, or if a name, a code or the session key
+does not agree with §10.2.
+
+### 10.2 Make the access codes and the session key
+
+A tester has a name and an access code.
+
+- A name has 1 to 32 characters. Use only `a` to `z`, `0` to `9`, `_` and `-`. The name is the
+  actor in the audit trail for each action of that tester.
+- An access code has 16 characters or more. Do not use `,` in a code.
+
+Make one access code for each tester, and one session key:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(24))"    # an access code
+python -c "import secrets; print(secrets.token_urlsafe(48))"    # the session key
+```
+
+Then, for two testers:
+
+```
+PROMOTOR_CONSOLE_TESTERS=ana:<access code of ana>,ben:<access code of ben>
+PROMOTOR_CONSOLE_SESSION_SECRET=<session key>
+```
+
+Give each tester the name and the access code through a private channel.
+
+- To remove a tester, remove the pair and start the console again. The tester loses access
+  immediately.
+- If an access code is no longer secret, give that tester a new code and start the console
+  again. Each login with the old code stops.
+- If you change the session key, each tester must sign in again.
+
+### 10.3 Get the API key and the inbound webhook secret
+
+The two values come from the admin command (§7). Run it where the api runs. On Fly, put
+`fly ssh console -g api -C "<command>"` around each command (§9.4).
+
+**A new organisation.** `create-org` prints the two values one time:
+
+```bash
+python -m promotor.admin create-org --name "The Centre"
+```
+
+Use `api_key` and `inbound_webhook_secret`. Do not give `--host-webhook-url` while no ticket
+system receives the notifications: the console reads the API again on each page, and it does not
+receive webhooks.
+
+**An organisation that is there already.** Make one more API key for the console, so that you
+can identify it:
+
+```bash
+python -m promotor.admin issue-key --org <organisation id> --label console
+```
+
+If you stored the `inbound_webhook_secret` when you made the organisation, use it. If you did
+not, make a new one:
+
+```bash
+python -m promotor.admin set-webhook --org <organisation id>
+```
+
+- Without `--host-webhook-url`, this command makes only a new `inbound_webhook_secret`. The host
+  webhook URL and its secret do not change.
+- The old inbound secret stops immediately. If a host signs with it, give the host the new
+  secret.
+
+### 10.4 The Fly app for the test period
+
+`fly.console.toml` in the repository root is the configuration of the second app. One Fly app
+has one public host name, and the host name of the `promo-tor` app goes to the api (architecture
+§19 item 55).
+
+| | `fly.console.toml` |
+|---|---|
+| The image | `[build]`: Fly builds the same `Dockerfile`. |
+| **console** | The one process group. `[http_service]` sends the public HTTPS traffic to port 8080 and uses `GET /healthz` as the health check. |
+| Migration step | None. The file has no release command: the console has no database. |
+| `[env]` | `PROMOTOR_CONSOLE_API_BASE_URL` only. All other variables are secrets. |
+
+Fly stops the console Machine when there are no requests, and starts it again for the next
+request. This is safe: the console keeps no state. The first page after a stop can take some
+seconds.
+
+Before the first release:
+
+- If the name of the api app is not `promo-tor`, change `PROMOTOR_CONSOLE_API_BASE_URL` in
+  `fly.console.toml`.
+- If `promo-tor-console` is not available, use a different name. Put it in `app` in
+  `fly.console.toml` and in the commands below.
+
+The first release (one time):
+
+```bash
+fly apps create promo-tor-console
+fly secrets set --stage -a promo-tor-console \
+  PROMOTOR_CONSOLE_API_KEY='<API key>' \
+  PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET='<inbound webhook secret>' \
+  PROMOTOR_CONSOLE_TESTERS='<name>:<access code>,<name>:<access code>' \
+  PROMOTOR_CONSOLE_SESSION_SECRET='<session key>'
+fly deploy -c fly.console.toml --ha=false
+fly status -a promo-tor-console
+curl -s https://promo-tor-console.fly.dev/healthz        # {"status":"ok"}
+```
+
+Then open `https://promo-tor-console.fly.dev/login` and sign in.
+
+- Always give `-c fly.console.toml` to `fly deploy`. Without it, Fly uses `fly.toml` and
+  releases the api and the worker.
+- `--ha=false` starts one Machine. One is sufficient.
+- A later release is `fly deploy -c fly.console.toml --ha=false`. Release the console after
+  each release of the api, so that the two have the same API contract.
+- To add or remove a tester: `fly secrets set -a promo-tor-console PROMOTOR_CONSOLE_TESTERS='...'`.
+  Fly starts the Machine again with the new value.
+- `fly logs -a promo-tor-console` shows the log. Each line is JSON and has no secret.
+
+### 10.5 Remove the Fly app after the test period
+
+The Fly app is for the test period only. Remove the console from the internet before public
+testing (requirements D11, §10 item 12):
+
+```bash
+fly apps destroy promo-tor-console
+```
+
+- The command removes the app, its Machine and its secrets. The api and the worker do not
+  change.
+- No data is lost: the console keeps no state.
+- If the console had its own API key (§10.3), that key stays valid for the local run (§10.6).
+
+### 10.6 Run the console on a local machine
+
+After the test period, the operator runs the console on a local machine when it is necessary. It
+uses the same tester login, and it calls the api in production through its public address.
+
+1. Make a file for the variables of §10.1, for example `console.env`. Keep it out of the
+   repository.
+
+   ```
+   PROMOTOR_CONSOLE_API_BASE_URL=https://promo-tor.fly.dev
+   PROMOTOR_CONSOLE_API_KEY=<API key>
+   PROMOTOR_CONSOLE_INBOUND_WEBHOOK_SECRET=<inbound webhook secret>
+   PROMOTOR_CONSOLE_TESTERS=<name>:<access code>
+   PROMOTOR_CONSOLE_SESSION_SECRET=<session key>
+   ```
+
+2. Start the console. With Docker:
+
+   ```bash
+   docker build -t promo-tor .
+   docker run --rm --env-file console.env -p 127.0.0.1:8080:8080 promo-tor \
+     uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log
+   ```
+
+   Or without Docker, in the virtualenv of the repository (`make install`):
+
+   ```bash
+   set -a; . ./console.env; set +a
+   uvicorn promotor.console.app:create_app --factory --host 127.0.0.1 --port 8080 --no-access-log
+   ```
+
+3. Open `http://localhost:8080/login` in Chrome or Firefox and sign in.
+4. Stop the console when the work is done (`Ctrl-C`).
+
+- `127.0.0.1` in the two commands keeps the console on this machine. Other machines on the
+  network cannot open it.
+- **Use Chrome or Firefox.** The session cookie is always `Secure`. Chrome and Firefox send such
+  a cookie to `http://localhost`. Safari does not, so in Safari each page goes back to the login
+  page.
+- Use the address `http://localhost:8080`, not the IP address of the machine.
+- `make console` starts the console with the variables of the `.env` file of the repository, on
+  all the network addresses of the machine. Use it for development only.
+- To connect X or Instagram, the browser goes to the platform and then to the api. Go back to the
+  console by hand and load the connections page again (architecture §19 item 59).
