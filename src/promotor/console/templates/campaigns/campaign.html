@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form, status_label with context %}
+{% from "campaigns/_item.html" import item_name, item_content, item_state, item_actions, time_zone_list with context %}
+{% block title %}{{ campaign.event.title or campaign.host_event_ref }}{% endblock %}
+{% block styles %}
+<style>
+  .regenerate { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+  .item h3 { margin: 0; }
+</style>
+{% endblock %}
+{% block content %}
+<h2>{{ campaign.event.title or campaign.host_event_ref }}</h2>
+<div class="grid">
+  <section class="card" id="event">
+    <p class="eyebrow">event</p>
+    <dl class="facts">
+      <dt>reference</dt><dd><code>{{ campaign.host_event_ref }}</code></dd>
+      <dt>event status</dt><dd>{{ status_label(campaign.event_status) }}</dd>
+      <dt>campaign status</dt><dd>{{ status_label(campaign.status) }}</dd>
+      <dt>date</dt><dd>{% if campaign.event.eventDate %}<span class="event-date">{{ when(campaign.event.eventDate) }}</span>{% else %}<span class="empty">no date</span>{% endif %}</dd>
+      <dt>venue</dt><dd>{{ campaign.event.venue or "" }}</dd>
+      <dt>price</dt><dd>{{ campaign.event.price or "" }}</dd>
+      <dt>category</dt><dd>{{ campaign.event.category or "" }}</dd>
+      <dt>image</dt><dd>{{ campaign.event.imageUrl or "" }}</dd>
+      <dt>description</dt><dd class="content-text">{{ campaign.event.description or "" }}</dd>
+      <dt>facts version</dt><dd>{{ campaign.facts_version }}</dd>
+      <dt>email list ID</dt><dd>{{ campaign.email_list_id or "" }}</dd>
+      <dt>made</dt><dd>{{ when(campaign.created_at) }}{% if campaign.created_by %} by <code>{{ campaign.created_by }}</code>{% endif %}</dd>
+      {% if campaign.kill_switch_at %}
+      <dt>kill switch</dt><dd>{{ when(campaign.kill_switch_at) }}</dd>
+      {% endif %}
+    </dl>
+    <p>
+      <a class="button" href="{{ urls.proposals(campaign.id) }}">Proposals</a>
+      <a class="button" href="{{ urls.standin(campaign.id) }}">Host stand-in</a>
+    </p>
+  </section>
+  <div>
+    <section class="card" id="regenerate">
+      <p class="eyebrow">regenerate an asset</p>
+      <p class="hint">promo-kit makes the asset again. Each item that changes needs a new approval.</p>
+      <div class="regenerate">
+        {% for asset in assets %}
+        {% call form(urls.asset_regenerate(campaign.id, asset.value)) %}
+        <label class="field">{{ asset.value }} — hint (optional)
+          <input type="text" name="tweak_hint" maxlength="500" />
+        </label>
+        <button type="submit">Regenerate {{ asset.value }}</button>
+        {% endcall %}
+        {% endfor %}
+      </div>
+    </section>
+    <section class="card" id="kill-switch">
+      <p class="eyebrow">kill switch</p>
+      <p class="hint">Cancels each pending item of each campaign of this event. It cannot be undone.</p>
+      {% call form(urls.kill_switch(campaign.id)) %}
+      <button type="submit" class="danger">Cancel all pending items of the event</button>
+      {% endcall %}
+    </section>
+  </div>
+</div>
+
+<h2>Items</h2>
+{% for item in campaign.items %}
+<section class="card item{% if item.status == 'failed' or item.asset_status == 'error' %} failed{% endif %}" id="item-{{ item.id }}" data-item-id="{{ item.id }}">
+  <div class="card-head">
+    <h3>{{ item_name(item) }}</h3>
+    {{ status_label(item.status) }}
+    <a href="{{ urls.item(campaign.id, item.id) }}">Open and edit</a>
+  </div>
+  <div class="grid">
+    <div>{{ item_content(item) }}</div>
+    <div>{{ item_state(item) }}</div>
+  </div>
+  {{ item_actions(campaign, item) }}
+</section>
+{% else %}
+<p class="empty">This campaign has no items.</p>
+{% endfor %}
+{{ time_zone_list() }}
+{% endblock %}
