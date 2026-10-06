@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form with context %}
+{% from "campaigns/_item.html" import time_zone_list with context %}
+{% block title %}New campaign{% endblock %}
+{% block styles %}
+<style>
+  .new-campaign { max-width: 44rem; }
+  .date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+</style>
+{% endblock %}
+{% block content %}
+<h2>New campaign</h2>
+<section class="card new-campaign">
+  <p class="test-tool">Manual event entry. The console makes the reference of the event. promo-kit makes the kit: this can take a minute.</p>
+  {% call form(urls.CAMPAIGNS) %}
+  <label class="field">title
+    <input type="text" name="title" value="{{ values.title }}" maxlength="300" required />
+  </label>
+  <label class="field">description
+    <textarea name="description" maxlength="5000" required>
+{{ values.description }}</textarea>
+  </label>
+  <div class="date-row">
+    <label class="field">event date and time (local)
+      <input type="datetime-local" name="eventDate" value="{{ values.eventDate }}" />
+    </label>
+    <label class="field">time zone
+      <input type="text" name="time_zone" list="time-zones" value="{{ values.time_zone }}" required />
+    </label>
+  </div>
+  <label class="field">venue
+    <input type="text" name="venue" value="{{ values.venue }}" maxlength="512" />
+  </label>
+  <label class="field">price
+    <input type="text" name="price" value="{{ values.price }}" maxlength="512" />
+  </label>
+  <label class="field">category
+    <input type="text" name="category" value="{{ values.category }}" maxlength="512" />
+  </label>
+  <label class="field">image URL
+    <input type="url" name="imageUrl" value="{{ values.imageUrl }}" maxlength="512" />
+  </label>
+  <label class="field">email list ID (optional)
+    <input type="text" name="email_list_id" value="{{ values.email_list_id }}" maxlength="200" />
+    <span class="hint">The ID of the list at the email provider. Not an address: the console takes no recipient data.</span>
+  </label>
+  <button type="submit" class="primary">Make the campaign</button>
+  {% endcall %}
+  {{ time_zone_list() }}
+</section>
+{% endblock %}

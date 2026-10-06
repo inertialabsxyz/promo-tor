@@ -1,0 +1,147 @@
+{#- The parts of one item, for the campaign page and the item page. Import them `with context`:
+    the forms read the form token, and the times use `when` and `local_input`.
+
+        {% from "campaigns/_item.html" import item_name, item_content, item_state, item_actions with context %} -#}
+{%- from "_parts.html" import form, status_label with context -%}
+
+{% macro item_name(item) -%}
+{{ item.kind }}{% if item.platform %} · {{ item.platform }}{% endif %}{% if item.variant %} · {{ item.variant }}{% endif %}
+{%- endmacro %}
+
+{% macro poster_image(sha256) -%}
+<img class="poster-image" src="{{ urls.poster(sha256) }}" alt="The poster of the campaign" />
+{%- endmacro %}
+
+{#- Generated HTML as a recipient sees it. The frame runs no script and sends no form. -#}
+{% macro rendered(html, title) -%}
+<iframe class="rendered-html" sandbox srcdoc="{{ html }}" title="{{ title }}"></iframe>
+<details>
+  <summary class="key">HTML source</summary>
+  <pre class="raw-source">{{ html }}</pre>
+</details>
+{%- endmacro %}
+
+{#- The complete content of an item: what an approval is bound to (architecture §5). -#}
+{% macro item_content(item) -%}
+{% set content = item.content %}
+<div class="item-content" data-content-hash="{{ item.content_hash or '' }}">
+  {% if content is none %}
+  <p class="empty">This item has no content.</p>
+  {% elif item.kind == "poster" %}
+  {{ poster_image(content.sha256) }}
+  <p class="meta"><span>{{ content.content_type }}</span>{% if content.template_id %}<span>template {{ content.template_id }}</span>{% endif %}</p>
+  {% elif item.kind == "social" %}
+  <p class="content-text">{{ content.text }}</p>
+  {% if content.poster_sha256 %}{{ poster_image(content.poster_sha256) }}{% endif %}
+  {% elif item.kind == "email" %}
+  <dl class="facts">
+    <dt>subject</dt><dd>{{ content.subject }}</dd>
+  </dl>
+  {{ rendered(content.body_html, "The email") }}
+  {% else %}
+  <dl class="facts">
+    <dt>meta title</dt><dd>{{ content.meta_title }}</dd>
+    <dt>meta description</dt><dd>{{ content.meta_description }}</dd>
+    <dt>template</dt><dd>{{ content.template_version }}</dd>
+  </dl>
+  {{ rendered(content.body_html, "The landing page") }}
+  <details>
+    <summary class="key">JSON-LD</summary>
+    <pre class="raw-source">{{ content.json_ld | tojson(indent=2) }}</pre>
+  </details>
+  {% if content.poster_sha256 %}{{ poster_image(content.poster_sha256) }}{% endif %}
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% macro item_state(item) -%}
+<dl class="facts item-state">
+  <dt>status</dt>
+  <dd>{{ status_label(item.status) }}{% if item.paused_from %} <span class="hint">paused from {{ item.paused_from }}</span>{% endif %}</dd>
+  <dt>asset</dt>
+  <dd>{{ status_label(item.asset_status) }}</dd>
+  {% if item.kind != "poster" %}
+  <dt>slot</dt>
+  <dd>{% if item.scheduled_at %}<span class="slot">{{ when(item.scheduled_at) }}</span>{% else %}<span class="empty">no slot</span>{% endif %} <span class="hint">source: {{ item.slot_source | replace("_", " ") }}</span></dd>
+  <dt>approval</dt>
+  <dd>
+    {% if item.approval %}
+    {{ "valid" if item.approval.valid else "not valid" }}, by <code>{{ item.approval.approved_by }}</code> at {{ when(item.approval.approved_at) }}
+    {% if item.approval.voided_at %}<span class="hint">voided at {{ when(item.approval.voided_at) }}{% if item.approval.void_reason %}: {{ item.approval.void_reason }}{% endif %}</span>{% endif %}
+    {% else %}
+    <span class="empty">none</span>
+    {% endif %}
+  </dd>
+  {% endif %}
+  {% if item.published_at or item.published_url or item.published_ref %}
+  <dt>published</dt>
+  <dd>
+    {{ when(item.published_at) }}
+    {% if item.published_url %}<a class="published-link" href="{{ item.published_url }}" rel="noreferrer">{{ item.published_url }}</a>{% elif item.published_ref %}<code>{{ item.published_ref }}</code>{% endif %}
+  </dd>
+  {% endif %}
+  {% if item.version_no %}
+  <dt>version</dt>
+  <dd>{{ item.version_no }} <span class="hint">facts version {{ item.facts_version }}</span></dd>
+  {% endif %}
+  {% if item.content_hash %}
+  <dt>content hash</dt>
+  <dd><code>{{ item.content_hash }}</code></dd>
+  {% endif %}
+  {% if item.origin != "kit" %}
+  <dt>origin</dt>
+  <dd>{{ item.origin }}</dd>
+  {% endif %}
+</dl>
+{% if item.asset_status == "error" %}
+<p class="message asset-error">promo-kit did not make this asset: {{ item.asset_error or "no detail" }} Regenerate the asset.</p>
+{% endif %}
+{% if item.failure_code %}
+<p class="message failure">Failure code: <code class="failure-code">{{ item.failure_code }}</code>{% if item.failure_detail %} — {{ item.failure_detail }}{% endif %}</p>
+{% endif %}
+{%- endmacro %}
+
+{#- Every action for every item: the api is the judge of each one (architecture §6). -#}
+{% macro item_actions(campaign, item) -%}
+{% if item.kind != "poster" %}
+<div class="actions">
+  {% if item.content_hash %}
+  {#- The approval is bound to what this page shows: the two hidden values go to the api
+      as they are here (D2, architecture §20.3). -#}
+  {% call form(urls.item_approve(campaign.id, item.id)) %}
+  <input type="hidden" name="content_hash" value="{{ item.content_hash }}" />
+  <input type="hidden" name="facts_version" value="{{ item.facts_version }}" />
+  <button type="submit" class="primary">Approve</button>
+  {% endcall %}
+  {% endif %}
+  {% call form(urls.item_schedule(campaign.id, item.id)) %}
+  <label class="key">slot
+    <input type="datetime-local" name="scheduled_at" value="{{ local_input(item.scheduled_at) }}" required />
+  </label>
+  <label class="key">time zone
+    <input type="text" name="time_zone" list="time-zones" value="{{ default_time_zone }}" size="18" required />
+  </label>
+  <button type="submit">Set the slot</button>
+  {% endcall %}
+  {% call form(urls.item_publish_now(campaign.id, item.id)) %}
+  <button type="submit">Publish now</button>
+  {% endcall %}
+  {% call form(urls.item_pause(campaign.id, item.id)) %}
+  <button type="submit">Pause</button>
+  {% endcall %}
+  {% call form(urls.item_resume(campaign.id, item.id)) %}
+  <button type="submit">Resume</button>
+  {% endcall %}
+  {% call form(urls.item_cancel(campaign.id, item.id)) %}
+  <button type="submit" class="danger">Cancel</button>
+  {% endcall %}
+</div>
+{% endif %}
+{%- endmacro %}
+
+{#- The list of time zones for each `time_zone` field of a page. Put it on the page one time. -#}
+{% macro time_zone_list() -%}
+<datalist id="time-zones">
+  {% for zone in time_zones %}<option value="{{ zone }}"></option>{% endfor %}
+</datalist>
+{%- endmacro %}
