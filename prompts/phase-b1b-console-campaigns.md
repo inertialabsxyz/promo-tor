@@ -11,9 +11,10 @@ You are implementing Phase B.1b (Console campaign pages) of promo-tor. The speci
 `docs/promo-tor-requirements.md` ("requirements") and `docs/promo-tor-architecture.md`
 ("architecture"). Read requirements **D2, D11, FR-1 to FR-5, FR-12, FR-20, NFR-9** and **EV-2,
 EV-3, EV-9, EV-10, EV-15**, and architecture **§5, §6, §7, §10.1** and all of **§20** before
-writing code, then `CLAUDE.md` and `.claude/rules/`. This phase builds the pages on which staff
-make a campaign, review it, approve it and schedule it. It builds no connection, proposal or
-host stand-in page.
+writing code, then `CLAUDE.md` and `.claude/rules/`. This phase builds the pages on which a tester
+makes a campaign, reviews it, approves it and schedules it. It builds no connection, proposal or
+host stand-in page. The console is a test and operator tool, not the screen of the centre's staff (requirements
+D11): build every function, and keep the pages plain.
 
 ### Context (what Phase A and B.1a delivered — you can rely on this)
 

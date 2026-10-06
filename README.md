@@ -37,9 +37,10 @@ checked them together. Phase A is the API only; it has no user interface.
   [`docs/requirements-trace.md`](docs/requirements-trace.md). The same document lists the open
   items before go-live.
 
-Phase B.1 is specified and not built: promo-tor's own review screen (the console) with a tester
-login, for one organisation (requirements D11, architecture §20). The ticket system connects
-after that. The rest of Phase B (a production login, self-service onboarding) is not planned.
+Phase B.1 is specified and not built: a test console with a tester login, for one organisation
+(requirements D11, architecture §20). It proves promo-tor before the ticket system changes.
+The review screen for staff is then built in the ticket system. The rest of Phase B
+(self-service onboarding) is not planned.
 
 | Document | Contents |
 |---|---|
@@ -113,9 +114,9 @@ ticket system ──event + change webhooks──▶ promo-tor ──generate / 
       └──── edit / approve (API) ──────────────┤──▶ landing page host · email provider · X · Instagram
 ```
 
-The API is the complete product. The review screen is promo-tor's own console (Phase B.1), which
-is a client of the API. The ticket system is a second client: it opens the console with a link
-and sends the event changes.
+The API is the complete product. promo-tor's own console (Phase B.1) is a test and operator
+tool, and a client of the API. The ticket system is the client that staff use: it has the
+review screen and sends the event changes.
 
 ## Contributing
 

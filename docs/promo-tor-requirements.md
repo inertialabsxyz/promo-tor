@@ -1,7 +1,7 @@
 # Promo-tor — Requirements
 
 **Project:** promo-tor
-**Version:** 0.4 (draft)
+**Version:** 0.5 (draft)
 **Companion:** `promo-tor-architecture.md` (stack, data model, API contract)
 **Date:** 2026-10-06
 **Owner:** Andy (Forward Deployed Engineer)
@@ -25,7 +25,7 @@ Approval is not the end of a campaign's life. Sales can lag, a post can underper
 - Remove the manual copy-and-paste step between an approved promo kit and the channels it is published to.
 - Deliver the full campaign cadence (announce → mid-cycle → last-call) from a single approval session.
 - Guarantee that what is published is exactly what a human approved, and that nothing goes out that is stale or wrong.
-- Be usable without the ticket system: promo-tor has its own review screen, and the ticket system connects to it later (D3, D11).
+- Be provable without the ticket system: promo-tor has its own test console. The review screen for staff is built in the ticket system after that (D3, D11).
 - Keep a campaign working after approval: watch how it performs and propose adjustments, so staff react to results without having to watch for them (D9).
 
 ### Non-goals (v1)
@@ -53,11 +53,11 @@ Approval is not the end of a campaign's life. Sales can lag, a post can underper
 - Status reporting back to the host.
 - Collecting aggregate campaign metrics: post metrics from X and Instagram, aggregate email stats from the provider, and ticket sales pace from the host.
 - A campaign agent that reviews live campaigns on a schedule and on events, and raises proposals for staff to accept or reject.
-- A review screen (the **console**) with a tester login, for one organisation: staff type in an event, then review, approve, schedule and follow the campaign in promo-tor (Phase B.1 — see §13).
+- A test console with a tester login, for one organisation: a tester types in an event, then reviews, approves, schedules and follows the campaign in promo-tor, to prove it before the ticket system connects (Phase B.1 — see §13).
 
 ### Out of scope (v1)
 
-- User accounts and a production login for the console (later in Phase B — see §13). The tester login (FR-21) is for the test period only.
+- A review screen for the centre's staff inside promo-tor, and user accounts. The staff screen is built in the ticket system (D11); the console and its tester login (FR-21) are for tests and for the operator.
 - Multi-tenant self-service onboarding and billing.
 - Paid promotion / ad campaigns.
 - Analytics dashboards and reporting beyond publish status, platform post links, and the aggregate metrics the campaign agent uses.
@@ -81,7 +81,7 @@ Phase A: the ticket system hosts the review/approval UI and is promo-tor's only 
 - events enter through a generic event interface (payload + change webhooks), never via ticket-system database IDs or internals;
 - promo-tor has its own notion of an **organisation** with connected channels; it does not borrow the ticket system's user model. The acting user's identity is passed in for audit.
 
-*Changed on 2026-10-06 (D11):* Phase A was built as the API alone. The review screen is built in promo-tor first, and the ticket system does not build one. The three rules above still hold, and they are what makes D11 possible.
+*Changed on 2026-10-06 (D11):* Phase A was built as the API alone. A test console is built in promo-tor first; the ticket system builds the staff screen after it. The three rules above still hold, and they are what makes D11 possible.
 
 **D4 — The host remains the source of truth for event facts.**
 Approved content is only correct while the facts it was generated from still hold. The host notifies promo-tor of event changes (date/time, venue, price, title), cancellation and sell-out. A change to a fact voids the approval of every unpublished item that depends on it and removes it from the schedule until re-approved.
@@ -107,14 +107,16 @@ promo-tor runs an LLM-backed campaign agent that reviews each live campaign agai
 - **Asset store:** an **S3-compatible** object store, **Cloudflare R2** in production. The code targets the S3 API so the provider is configuration (D6).
 - **Agent model:** the Anthropic API, defaulting to **Claude Opus 5.5**. The model is configuration; the agent eval set (§12) is run across candidate models, and its results decide which model is used.
 
-**D11 — promo-tor's own review screen comes first.**
-The plan in D3 was that the ticket system hosts the review screen. Instead, promo-tor builds the screen itself, as the first part of Phase B, before the ticket system connects. Rationale: the ticket system is live, and this proves promo-tor from campaign creation to published items with no change to it. The rules:
-- the screen (the **console**) is a client of the public API and nothing more. It runs as its own process, does every action through the API, and has no path of its own into the database. Thus a different client can replace it later (D3);
-- it is the final review screen, not a prototype. The ticket system will open it with a link and does not build a second one (inertialabsxyz/efimera-ticket#58);
+**D11 — A test console in promo-tor comes first; the staff screen stays in the ticket system.**
+D3 says that the ticket system hosts the review screen. That stays true for the centre's staff. But before the ticket system changes, promo-tor gets a **console** of its own, as the first part of Phase B. Rationale: the ticket system is live, and the console proves promo-tor from campaign creation to published items with no change to it. The rules:
+- the console is a test and operator tool. It is not the review screen of the centre's staff. After the console proves the functions, that screen is built in the ticket system, on the same API (inertialabsxyz/efimera-ticket#58). No code moves from the console to the ticket system: what moves is the proven API and the known flow;
+- the console is a client of the public API and nothing more. It runs as its own process, does every action through the API, and has no path of its own into the database. Thus it proves that the API is sufficient for the ticket system's screen (D3);
+- it has every function that a full campaign needs, and no more finish than a test needs. Plain pages are sufficient;
 - it serves one organisation. That organisation's API key and webhook secret stay on the console's server and never reach the browser;
-- it has a login from the first day, because it can publish to real accounts. For the test period the login is a name and an access code for each tester, as in the promo-kit console. This login is withdrawn before public testing; what replaces it is open (§10).
+- it has a login from the first day, because it can publish to real accounts: a name and an access code for each tester, as in the promo-kit console;
+- it is on a public address only for the test period. Before public testing it is removed from the internet. After that the operator can run it on a local machine (§10).
 
-*(Alternative: the ticket system hosts the screen, as first planned — rejected for now; it needs a change to a live system before promo-tor is proven.)*
+*(Alternatives: build the staff screen in the ticket system first — rejected; it needs a change to a live system before promo-tor is proven. Make the console the final staff screen, opened by a link from the ticket system — rejected on 2026-10-06; staff would work in two applications with two logins.)*
 
 ---
 
@@ -170,7 +172,7 @@ Proposals never target already-published items. The number of open proposals per
 
 **FR-19 — Sold-out replacement.** On a sold-out notification the pending items are paused (FR-6) and the agent proposes a replacement for the paused last-call — a "sold out / join the waitlist" post, generated through promo-kit — for staff to accept. Accepting it approves and schedules the replacement; the paused original is cancelled.
 
-**FR-20 — Review console.** promo-tor serves a review screen for the staff of one organisation (D11). A signed-in member of staff can:
+**FR-20 — Test console.** promo-tor has a console for one organisation, as a test and operator tool (D11). A signed-in tester can:
 - create a campaign from an event typed into a form;
 - list the campaigns, and see one campaign with each item, its poster, status, slot, the link to the published post and the failure code of a failed item;
 - edit an item and regenerate an asset;
@@ -181,7 +183,7 @@ Proposals never target already-published items. The number of open proposals per
 - see the campaign agent's proposals, and accept or reject each one.
 Each of these is a call to the public API (NFR-9). The console adds no action that the API does not have.
 
-**FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. A tester can sign out. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). This login is for the test period only (D11).
+**FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. A tester can sign out. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). The console has no other login: it is not a screen for the centre's staff (D11).
 
 **FR-22 — Host stand-in.** Until the ticket system is connected, the console has a form that sends an event change (updated, cancelled, sold out) and a form that sends a sales snapshot. The console signs these calls as the host does and sends them to the same public webhooks (FR-6, FR-15). The forms are removed when the ticket system sends these notifications.
 
@@ -216,7 +218,7 @@ Each of these is a call to the public API (NFR-9). The console adds no action th
 - *As centre staff,* if an event is cancelled, I want everything still scheduled to stop immediately.
 - *As centre staff,* I want the event to have a shareable landing page without asking anyone to build one.
 - *As the host system,* I want to drive promo-tor entirely through its API, so I can connect to it later with no change to promo-tor.
-- *As centre staff,* I want to review and approve a campaign in promo-tor itself, so we can use it before the ticket system is connected.
+- *As the operator,* I want to take a campaign from creation to published items in promo-tor itself, so I can prove it before the ticket system changes.
 - *As the centre,* I want to connect our Instagram and X accounts once, not re-enter credentials per event.
 - *As centre staff,* if an event is selling slowly, I want to be told and handed a ready-to-approve fix, not a chart.
 - *As centre staff,* when an event sells out, I want the last-call replaced with a "sold out" message I can approve in one click.
@@ -259,8 +261,8 @@ Each of these is a call to the public API (NFR-9). The console adds no action th
 9. **Agent triggers and cadence** — *working default (configurable):* one run a day per active campaign; a review 24h after each post is published; a run when sales cross 50%, 75% or 90% of capacity.
 10. **Sales pace signal** — *working default:* the host sends tickets sold, capacity and an as-of time. How often is the host's choice.
 11. **Proposal notifications** — *working default:* the host webhook only. Should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
-12. **Production login for the console** — the tester login (FR-21) is withdrawn before public testing. What replaces it is open (e.g. Google sign-in with a domain allowlist, the same rule as the ticket system).
-13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* staff go back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
+12. **The console after the test period** — it is removed from the internet before public testing (D11). *Working default:* the operator runs it on a local machine when it is necessary, with the same tester login. A console on a server behind an access service is the alternative.
+13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* the tester goes back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
 
 "Working default" items are built as configuration with the stated default and still need confirming; the architecture doc (§19) lists them with the other choices made there.
 
@@ -318,8 +320,8 @@ The console adds no path to a channel: all that it does goes through the API, so
 
 **Phase B — Standalone.**
 
-1. Review console (B.1): promo-tor's own review screen with a tester login and manual event entry, for one organisation (D11; FR-20, FR-21, FR-22; NFR-9; EV-15, EV-16). Depends on Phase A.
+1. Test console (B.1): promo-tor's own console with a tester login and manual event entry, for one organisation (D11; FR-20, FR-21, FR-22; NFR-9; EV-15, EV-16). Depends on Phase A.
 
-Later in Phase B, not yet planned: a production login in place of the tester login (§10), multi-organisation onboarding, and Meta app review for third-party accounts.
+Later in Phase B, not yet planned: multi-organisation onboarding, and Meta app review for third-party accounts.
 
-The connection of the ticket system — a link to the console, the event changes, the sales snapshots and the webhooks — is work in the ticket system (inertialabsxyz/efimera-ticket#58). It starts after B.1.
+The review screen for the centre's staff, and the connection of the ticket system — the event changes, the sales snapshots and the webhooks — are work in the ticket system (inertialabsxyz/efimera-ticket#58). They start after B.1 proves the functions.

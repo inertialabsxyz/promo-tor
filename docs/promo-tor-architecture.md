@@ -13,7 +13,7 @@ Phase A (A.1 to A.8) is built, and this document describes it as built. `require
 names the module and the test for each requirement. `deployment.md` tells how to put it into
 operation.
 
-Phase B.1 (the review console, requirements D11) is specified in §20 and is **not built yet**.
+Phase B.1 (the test console, requirements D11) is specified in §20 and is **not built yet**.
 Where another section names the console, it says so.
 
 ---
@@ -39,11 +39,11 @@ both survive restarts (NFR-2).
 
 Phase B.1 adds a third process from the same image (§20):
 
-- **console** — the review screen. It is a client of the api like any other: it calls `/v1`
+- **console** — the test and operator tool. It is a client of the api like any other: it calls `/v1`
   over HTTP and has no connection to Postgres (D11, NFR-9).
 
 ```
-staff browser ──pages + forms──▶ console ──API + signed webhooks──▶ api
+tester browser ──pages + forms──▶ console ──API + signed webhooks──▶ api
 ```
 
 ---
@@ -894,7 +894,9 @@ one image, and the migration step as the release command (`deployment.md` §9).
 
 Phase B.1 adds a third command, `uvicorn promotor.console.app:create_app --factory`. It needs
 only the console settings (§15): it has no database URL and no encryption key. On Fly the
-console is a second app from the same image, with its own public address (§19 item 55).
+console is a second app from the same image, with its own public address (§19 item 55). That
+app is for the test period only: before public testing it is removed, and the operator runs
+the console on a local machine (requirements D11, §10 item 12).
 
 `docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
 runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
@@ -1111,11 +1113,11 @@ These go beyond what the requirements state. Each is built as described unless c
 58. **The browser gets the poster through the console** (§20.3). The console reads
     `GET /v1/blobs/{sha256}` with its API key and passes the image on, so the browser needs no key.
 59. **After OAuth consent the browser stays on the api's JSON answer** (§20.3; requirements §10
-    item 13). Staff go back to the console by hand. A return address is a change to §7.
+    item 13). The tester goes back to the console by hand. A return address is a change to §7.
 60. **The webhook signature function moves to `signing.py`** (§20.1). `auth.py` imports the
     database models, so the console cannot import it. `auth.py` uses the moved function; the
     signature format (§8) does not change.
-61. **The console makes the `host_event_ref`** of an event that staff type in (§20.3). The API
+61. **The console makes the `host_event_ref`** of an event that a tester types in (§20.3). The API
     requires one, and there is no host to supply it. When the ticket system connects, its
     campaigns carry its own references.
 62. **The console has its own log configuration** (§20.1). `observability.py` imports `config`
@@ -1123,9 +1125,13 @@ These go beyond what the requirements state. Each is built as described unless c
 
 ---
 
-## 20. Review console (B.1)
+## 20. Test console (B.1)
 
 **Not built yet.** This section specifies requirements D11, FR-20, FR-21, FR-22 and NFR-9.
+
+The console is a test and operator tool. It is not the review screen of the centre's staff:
+the ticket system builds that screen later, on the same API (requirements D11). Thus the
+console has every function that a full campaign needs, and plain pages are sufficient.
 
 ### 20.1 Process and boundary
 
@@ -1156,8 +1162,8 @@ These go beyond what the requirements state. Each is built as described unless c
   No `GET` route changes state.
 - `create_app()` raises an error if `testers` is empty, if a name or a code does not agree with
   §19 item 52, or if `session_secret` is too short. The console does not start without a login.
-- The login is for the test period (requirements D11). Nothing outside `console/auth.py` knows
-  how a tester signs in, so a different login replaces that one module.
+- The console has no other login: it is not a screen for the centre's staff (requirements
+  FR-21, D11). Nothing outside `console/auth.py` knows how a tester signs in.
 
 ### 20.3 Pages and the calls they make (FR-20)
 
@@ -1176,11 +1182,11 @@ These go beyond what the requirements state. Each is built as described unless c
 
 - **Manual event entry.** The form has promo-kit's event fields (§7). The console makes the
   `host_event_ref` from the title and a short random part, with only the characters that §7
-  permits; staff do not type it (§19 item 61). `eventDate` is
+  permits; the tester does not type it (§19 item 61). `eventDate` is
   typed as a local date and time with a time zone, and sent with its UTC offset.
 - **Approval.** The approve form carries the `content_hash` and the `facts_version` of the item
   as the page showed them, and the console sends exactly those values. It never reads the item
-  again to fill them in: that would approve content that the member of staff did not see (D2).
+  again to fill them in: that would approve content that the tester did not see (D2).
   A `409` is shown as "the content changed, look again", with the current content.
 - **Accepting a proposal.** The same rule applies: the accept form carries the
   `proposed_content_hash` as the page showed it, and the console sends that value as
@@ -1202,7 +1208,7 @@ Two forms, for the time before the ticket system is connected:
 - **Event change** — `updated`, `cancelled` or `sold_out` →
   `POST /events/{host_event_ref}/changes`, with a new `delivery_id` for each submission. An
   `updated` change carries the complete event, with the same `host_event_ref`, as §8.1 requires;
-  the form shows the current event fields for staff to change.
+  the form shows the current event fields for the tester to change.
 - **Sales snapshot** — tickets sold and capacity → `POST /events/{host_event_ref}/sales`. The
   console sets `as_of` to the current time.
 
