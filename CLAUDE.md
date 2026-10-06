@@ -18,8 +18,9 @@ end-to-end tests, the requirements trace, the deployment guide). Phase B.1 (the 
 a test and operator tool with a tester login, D11) is built too: B.1a (foundation: the console
 process, the login, the API client), B.1b (campaign pages), B.1c (connection, proposal and host
 stand-in pages) and B.1d (integration: end-to-end tests through the console, the Compose service
-and the Fly configuration of the console, the documents). The rest of Phase B is not planned. Spec: `docs/promo-tor-requirements.md` (what and why) and
-`docs/promo-tor-architecture.md` (stack, data model, API contract). Trace of each requirement to
+and the Fly configuration of the console, the documents). The rest of Phase B is not planned.
+Spec: `docs/promo-tor-requirements.md` (what and why) and `docs/promo-tor-architecture.md`
+(stack, data model, API contract). Trace of each requirement to
 its module and test: `docs/requirements-trace.md`. Deployment: `docs/deployment.md`. Phased build
 briefs: `prompts/`.
 
