@@ -1,0 +1,57 @@
+{#- The frame of every console page.
+
+    A page template starts with:
+
+        {% extends "base.html" %}
+        {% from "_parts.html" import form, api_error, status_label with context %}
+
+    and fills these blocks: `title`, `styles` (a `<style>` element of its own), `content`.
+
+    `render()` of `console/pages/__init__.py` gives the frame its values: `tester`, `form_token`,
+    `message`, `error` and `campaign_id`. -#}
+{%- from "_parts.html" import form, api_error with context -%}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>{% block title %}Console{% endblock %} — promo-tor console</title>
+    <link rel="stylesheet" href="{{ urls.STYLESHEET }}" />
+    {% block styles %}{% endblock %}
+  </head>
+  <body>
+    <header class="topbar">
+      <h1>promo-tor console</h1>
+      {% if tester %}
+      <nav class="nav" aria-label="Areas">
+        <a href="{{ urls.CAMPAIGNS }}">Campaigns</a>
+        <a href="{{ urls.CAMPAIGN_NEW }}">New campaign</a>
+        <a href="{{ urls.CONNECTIONS }}">Connections</a>
+      </nav>
+      <p class="who">signed in as <code id="tester">{{ tester }}</code></p>
+      {% call form(urls.LOGOUT, class="signout") %}
+      <button type="submit">Sign out</button>
+      {% endcall %}
+      {% endif %}
+    </header>
+    {% if tester and campaign_id %}
+    <nav class="subnav" aria-label="This campaign">
+      <a href="{{ urls.campaign(campaign_id) }}">Campaign</a>
+      <a href="{{ urls.proposals(campaign_id) }}">Proposals</a>
+      <a href="{{ urls.standin(campaign_id) }}">Host stand-in</a>
+    </nav>
+    {% endif %}
+    <main class="page">
+      <div id="messages">
+        {% if message %}
+        <p class="notice" role="status">{{ message }}</p>
+        {% endif %}
+        {% if error %}
+        {{ api_error(error) }}
+        {% endif %}
+      </div>
+      {% block content %}{% endblock %}
+    </main>
+  </body>
+</html>

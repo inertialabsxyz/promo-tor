@@ -1,0 +1,729 @@
+/* The style sheet of the promo-tor console.
+
+   The design tokens (colours, fonts, radius) and the base rules are those of the promo-kit
+   console (promo-kit `devtool/static/styles.css`), so the two tools look the same. If the two
+   differ, copy the tokens again; do not make a new theme.
+
+   This file is frozen after Phase B.1a. It has the general parts that a page needs: the frame,
+   a table, a form, a button, a status label, a message. A style that only one page needs goes in
+   the `styles` block of that page's template. */
+
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..700&family=Archivo:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap");
+
+:root {
+  color-scheme: light;
+  --paper: #f3efe6;
+  --paper-2: #ece6d8;
+  --ink: #1c1813;
+  --ink-soft: #544c40;
+  --accent: #df4626;
+  --accent-deep: #b8331a;
+  --line: #cbc1ac;
+  --gold: #b08537;
+  --radius: 3px;
+
+  /* Theme-independent: text on an accent fill, the dark header band, the button's hard shadow. */
+  --paper-fixed: #f3efe6;
+  --ink-fixed: #1c1813;
+  --line-fixed: #cbc1ac;
+  --accent-shadow: #b8331a;
+
+  /* The raised card surface — the ticket gradient's light end. */
+  --ticket-from: #fffdf8;
+  --ticket-to: #f6f1e6;
+
+  /* Generated emails and landing pages are not themed; they are always shown on white. */
+  --sheet-fixed: #fff;
+
+  /* The landing page's green pill, for an asset that came back ok. */
+  --ok: #2f6b2c;
+  --ok-tint: #e3f0e1;
+  --ok-line: #bcd9b8;
+
+  --accent-tint: rgb(223 70 38 / 10%);
+
+  /* The one deliberate drop shadow: under a ticket card. */
+  --ticket-shadow: rgb(28 24 19 / 45%);
+
+  --serif: "Fraunces", serif;
+  --sans: "Archivo", sans-serif;
+  --mono: "DM Mono", ui-monospace, monospace;
+}
+
+/* Dark mode follows the device, as in efimera-ticket; only the theme-relative tokens change. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --paper: #14110d;
+    --paper-2: #1f1a15;
+    --ink: #ece6d8;
+    --ink-soft: #b3a995;
+    --accent: #df4626;
+    --accent-deep: #ef6b4a;
+    --line: #3a3329;
+    --gold: #c79a4a;
+    --ticket-from: #262019;
+    --ticket-to: #1c1712;
+    --ok: #9fd09b;
+    --ok-tint: #1d2a1c;
+    --ok-line: #35502f;
+    --accent-tint: rgb(223 70 38 / 16%);
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 0 0 2.5rem;
+  font: 15px/1.5 var(--sans);
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+}
+
+h1 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+h2 {
+  font-size: 1.2rem;
+  margin: 0;
+}
+
+/* Section tags: the brand's eyebrow — small uppercase DM Mono in accent-deep. */
+h3 {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  margin: 0.9rem 0 0.3rem;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--accent-deep);
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+h4 {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  font-weight: 500;
+  margin: 0.6rem 0 0.2rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+}
+
+a {
+  color: var(--accent-deep);
+  text-underline-offset: 2px;
+}
+
+code,
+pre,
+.value {
+  font-family: var(--mono);
+}
+
+/* --- the header band ------------------------------------------------------------------------ */
+
+/* A dark ink band across the top, as on efimera-ticket's admin pages. It uses the fixed tokens so
+   it stays dark in dark mode. The heading is set as the wordmark: Fraunces 600 with the accent
+   dot. */
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1.5rem;
+  padding: 0.9rem 1.5rem;
+  color: var(--paper-fixed);
+  background: var(--ink-fixed);
+}
+
+.topbar h1 {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin-right: auto;
+  font-size: 1.45rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.topbar h1::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  margin-bottom: 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* The navigation to each area, in the band. */
+.nav,
+.subnav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1.25rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.nav a {
+  color: var(--line-fixed);
+  text-decoration: none;
+  transition: color 0.15s;
+}
+
+.nav a:hover {
+  color: var(--paper-fixed);
+}
+
+.who {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--line-fixed);
+}
+
+.who code {
+  color: var(--paper-fixed);
+}
+
+.signout button {
+  padding: 0.3rem 0.7rem;
+  font-size: 0.75rem;
+  color: var(--paper-fixed);
+  border-color: var(--line-fixed);
+}
+
+.signout button:hover {
+  color: var(--ink-fixed);
+  background: var(--paper-fixed);
+}
+
+/* The links to the pages of one campaign, below the band. */
+.subnav {
+  padding: 0.6rem 1.5rem;
+  background: var(--paper-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.subnav a {
+  text-decoration: none;
+}
+
+.page {
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 1.5rem 1.5rem 0;
+}
+
+.page > h2 {
+  margin-bottom: 1rem;
+  font-size: 1.6rem;
+}
+
+/* --- card ----------------------------------------------------------------------------------- */
+
+/* The raised surface: one item, one proposal, one form. */
+.card {
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: linear-gradient(var(--ticket-from), var(--ticket-to));
+}
+
+.card.failed {
+  border-color: var(--accent-deep);
+  background: var(--accent-tint);
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.6rem;
+}
+
+.eyebrow {
+  margin: 0 0 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--accent-deep);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.login {
+  max-width: 24rem;
+  margin: 3rem auto;
+  padding: 1.75rem 1.75rem 1.5rem;
+  box-shadow: 0 18px 40px -24px var(--ticket-shadow);
+}
+
+.login h2 {
+  margin-bottom: 1.25rem;
+  font-size: 1.6rem;
+}
+
+/* --- table ---------------------------------------------------------------------------------- */
+
+/* Rows, not boxes: hairline rules and a paper-2 hover. */
+table {
+  width: 100%;
+  margin-bottom: 1rem;
+  border-collapse: collapse;
+}
+
+th {
+  padding: 0.4rem 0.6rem;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  font-weight: 400;
+  text-align: left;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--ink-soft);
+}
+
+td {
+  padding: 0.55rem 0.6rem;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+tbody tr:hover {
+  background: var(--paper-2);
+}
+
+/* A list of key and value pairs: the facts of an event, the state of an item. */
+dl.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.8rem;
+}
+
+dl.facts dt,
+.key {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--ink-soft);
+}
+
+dl.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0.4rem 0;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.empty {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+/* --- form ----------------------------------------------------------------------------------- */
+
+form .field {
+  display: block;
+  margin-bottom: 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  color: var(--ink-soft);
+}
+
+.hint {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+input[type="text"],
+input[type="password"],
+input[type="email"],
+input[type="url"],
+input[type="number"],
+input[type="date"],
+input[type="time"],
+input[type="datetime-local"],
+textarea,
+select {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.5rem 0.65rem;
+  font: 15px/1.4 var(--sans);
+  letter-spacing: 0;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  outline: none;
+}
+
+input:focus,
+textarea:focus,
+select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+/* The browser's default placeholder grey cannot be read on paper. */
+::placeholder {
+  color: var(--ink-soft);
+  opacity: 1;
+}
+
+textarea {
+  min-height: 6rem;
+  resize: vertical;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+fieldset {
+  margin: 0 0 0.9rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+legend {
+  padding: 0 0.3rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+/* Small forms in one row: the actions of one item. */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+  padding-top: 0.7rem;
+  border-top: 1px dashed var(--line);
+}
+
+.actions form {
+  display: flex;
+  align-items: end;
+  gap: 0.4rem;
+}
+
+.actions input,
+.actions select {
+  width: auto;
+  margin-top: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* --- button --------------------------------------------------------------------------------- */
+
+/* The default button is the ghost: an ink outline that inverts on hover. A link with the class
+   `button` looks the same. */
+button,
+a.button {
+  display: inline-block;
+  font: 600 0.85rem var(--sans);
+  padding: 0.45rem 0.9rem;
+  color: var(--ink);
+  text-decoration: none;
+  background: transparent;
+  border: 1px solid var(--ink);
+  border-radius: var(--radius);
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+
+button:hover,
+a.button:hover {
+  color: var(--paper);
+  background: var(--ink);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* The primary button: the accent fill with a hard 2px bottom shadow. One for each page or card:
+   the action that it is there for. */
+button.primary {
+  padding: 0.6rem 1.4rem;
+  font-size: 0.95rem;
+  color: var(--paper-fixed);
+  background: var(--accent);
+  border: 0;
+  box-shadow: 0 2px 0 var(--accent-shadow);
+  transition:
+    transform 0.15s,
+    box-shadow 0.15s;
+}
+
+button.primary:hover {
+  color: var(--paper-fixed);
+  background: var(--accent);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 0 var(--accent-shadow);
+}
+
+button.primary:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 var(--accent-shadow);
+}
+
+.login button.primary {
+  width: 100%;
+}
+
+/* An action that stops something: cancel, disconnect, the kill switch. */
+button.danger {
+  color: var(--accent-deep);
+  border-color: var(--accent-deep);
+}
+
+button.danger:hover {
+  color: var(--paper-fixed);
+  background: var(--accent-shadow);
+  border-color: var(--accent-shadow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a.button,
+  button.primary {
+    transition: none;
+  }
+}
+
+/* --- status label --------------------------------------------------------------------------- */
+
+/* A small DM Mono capsule. Without a rule below, a status is neutral. */
+.status {
+  display: inline-block;
+  padding: 0.1rem 0.55rem;
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  color: var(--ink-soft);
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
+
+/* Good and complete. */
+.status[data-status="ok"],
+.status[data-status="approved"],
+.status[data-status="scheduled"],
+.status[data-status="published"],
+.status[data-status="accepted"],
+.status[data-status="connected"],
+.status[data-status="active"] {
+  color: var(--ok);
+  background: var(--ok-tint);
+  border-color: var(--ok-line);
+}
+
+/* Staff must do something. */
+.status[data-status="needs_reapproval"],
+.status[data-status="paused"],
+.status[data-status="open"],
+.status[data-status="publishing"],
+.status[data-status="sold_out"] {
+  color: var(--ink);
+  border-color: var(--gold);
+  box-shadow: inset 0 -2px 0 var(--gold);
+}
+
+/* Failed or stopped. Small text on a fill uses the deeper `--accent-shadow`. */
+.status[data-status="error"],
+.status[data-status="failed"],
+.status[data-status="cancelled"],
+.status[data-status="expired"],
+.status[data-status="revoked"],
+.status[data-status="rejected"] {
+  color: var(--paper-fixed);
+  font-weight: 500;
+  background: var(--accent-shadow);
+  border-color: var(--accent-shadow);
+}
+
+/* --- message -------------------------------------------------------------------------------- */
+
+/* The result of an action. */
+.notice {
+  padding: 0.7rem 0.9rem;
+  margin: 0 0 0.9rem;
+  color: var(--ok);
+  background: var(--ok-tint);
+  border: 1px solid var(--ok-line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+
+/* An error of the api, or a refused action. */
+.alert {
+  padding: 0.7rem 0.9rem;
+  margin-bottom: 0.9rem;
+  border: 1px solid var(--accent-deep);
+  border-radius: var(--radius);
+  background: var(--accent-tint);
+  color: var(--accent-deep);
+}
+
+.alert-title {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.alert-code {
+  margin: 0.2rem 0 0;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.alert .details {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+  font-family: var(--mono);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.alert-body {
+  margin: 0.4rem 0 0;
+  white-space: pre-wrap;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+/* A short text for one field or one item: a failure detail, an incorrect value. */
+.message {
+  margin: 0.5rem 0 0;
+  color: var(--accent-deep);
+  font-size: 0.85rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A text that marks a part of a page as a tool for tests. */
+.test-tool {
+  padding: 0.5rem 0.8rem;
+  margin: 0 0 0.9rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--ink);
+  border: 1px dashed var(--gold);
+  border-radius: var(--radius);
+}
+
+/* --- content -------------------------------------------------------------------------------- */
+
+/* The text of a post, as it will be published. */
+.content-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The poster at its own size up to the space available, never larger. */
+.poster-image {
+  display: block;
+  max-width: 100%;
+  max-height: 64vh;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+/* A generated page or email, as a recipient sees it: on white, in both themes. */
+.rendered-html {
+  width: 100%;
+  height: 45vh;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--sheet-fixed);
+}
+
+.raw-source {
+  margin: 0;
+  padding: 0.6rem;
+  max-height: 45vh;
+  overflow: auto;
+  font-size: 0.72rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--paper-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+@media (max-width: 800px) {
+  .topbar {
+    padding: 0.8rem 1rem;
+  }
+
+  .subnav {
+    padding: 0.6rem 1rem;
+  }
+
+  .page {
+    padding: 1rem 1rem 0;
+  }
+}

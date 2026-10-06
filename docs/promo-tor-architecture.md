@@ -119,7 +119,14 @@ src/promotor/
   agent/model.py, tools.py, prompt.py, runner.py, triggers.py  (§14)        A.7
   proposals/service.py      create, accept, reject, expire (§14.4)          A.7
   signing.py                webhook signature (§8), no database import      B.1
-  console/app.py, settings.py, auth.py, client.py, pages.py  (§20)          B.1
+  console/app.py, settings.py, auth.py, client.py  (§20)                    B.1
+  console/logging.py        the console's own log configuration (§19 item 62)   B.1
+  console/urls.py           the path of every console page and action       B.1
+  console/pages/            one module for each area, so that the parts of B.1 own different files:
+    __init__.py             what every page module uses (the template renderer)
+    campaigns.py            campaigns, items and the poster (§20.3)
+    connections.py, proposals.py   (§20.3)
+    standin.py              the host stand-in forms (§20.4)
   console/templates/, console/static/                                       B.1
 tests/unit/, tests/integration/, tests/invariants/, tests/fakes/            each phase adds its own files
 tests/eval/                 agent golden set and eval tests (§14.5)         A.7
@@ -862,8 +869,10 @@ counters are incremented — on `Settings.worker_metrics_port`.
   API and the worker's tick with the four real adapters together (A.8): the user story, a date
   change, a cancellation, a sell-out, a worker restart and an expired connection.
 - **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For
-  EV-8, EV-9 and EV-10, each channel or area adds its own module (e.g. `test_ev08_<channel>.py`,
-  `test_ev10_metrics.py`), so parallel phases do not edit the same file.
+  EV-8, EV-9, EV-10 and EV-15, each channel or area adds its own module (e.g.
+  `test_ev08_<channel>.py`, `test_ev10_metrics.py`), so parallel phases do not edit the same
+  file. The modules of EV-15 are `test_ev15_console_is_a_client.py`,
+  `test_ev15_console_campaigns.py` and `test_ev15_console_channels.py` (§20.6).
 - **Stub checks.** While a later phase's module or route is still a stub (§3.1), A.1's check of
   it lives in a module named for the owning phase: `tests/unit/test_stubs_a<N>.py` and
   `tests/integration/test_stub_routes_a<N>.py`. The phase that implements the module deletes
@@ -877,7 +886,7 @@ counters are incremented — on `Settings.worker_metrics_port`.
 | EV-1, EV-2, EV-5, EV-6, EV-7 | A.2 |
 | EV-8 | A.3 to A.6, one module per channel |
 | EV-11, EV-12, EV-13, EV-14 | A.7 |
-| EV-15, EV-16 (and `test_ev09_console.py`) | B.1 |
+| EV-15 (one module per area), EV-16 (and `test_ev09_console.py`) | B.1 |
 
 ---
 
@@ -1232,8 +1241,14 @@ and thus to `make check`; the `Makefile` does not run it today. Its client is gi
 `httpx.ASGITransport` to the real api app in the same process, with the fakes of §17, so the
 tests prove the two apps together and nothing listens on a port.
 
-- **EV-15** `tests/invariants/test_ev15_console_is_a_client.py` — the import rule of §3.2; and
-  for each action of §20.3 and §20.4, the call that reaches the api is the one in the table.
+- **EV-15** has one module for each area, as EV-8, EV-9 and EV-10 have:
+  - `tests/invariants/test_ev15_console_is_a_client.py` — the import rule of §3.2, in both
+    directions; and for each method of `ApiClient`, the call that reaches the api is the one in
+    the tables of §20.3 and §20.4.
+  - `tests/invariants/test_ev15_console_campaigns.py` — for each action of the campaign pages,
+    the call that reaches the api is the one in the table of §20.3.
+  - `tests/invariants/test_ev15_console_channels.py` — the same for the connection pages, the
+    proposal pages and the host stand-in forms (§20.3, §20.4).
 - **EV-16** `tests/invariants/test_ev16_console_login.py` — each route without a session, with
   a forged, expired or removed tester's session, and each `POST` without its token; the start
   with no testers.

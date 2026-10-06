@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<section class="card">
+  <h2>{{ title }}</h2>
+  {% if text %}
+  <p>{{ text }}</p>
+  {% endif %}
+  {% if tester %}
+  <p><a href="{{ urls.CAMPAIGNS }}">Go to the campaigns</a></p>
+  {% else %}
+  <p><a href="{{ urls.LOGIN }}">Go to the sign-in page</a></p>
+  {% endif %}
+</section>
+{% endblock %}

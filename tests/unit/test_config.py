@@ -70,6 +70,10 @@ def test_env_example_lists_every_setting_with_no_value() -> None:
     names = set()
     for line in lines:
         entry = line.removeprefix("# ").strip()
+        # The console's variables are fields of `ConsoleSettings`, not of `Settings`;
+        # `test_console_settings.py` checks them.
+        if entry.startswith("PROMOTOR_CONSOLE_"):
+            continue
         if entry.startswith("PROMOTOR_") and "=" in entry:
             name, value = entry.split("=", 1)
             names.add(name.removeprefix("PROMOTOR_").lower())

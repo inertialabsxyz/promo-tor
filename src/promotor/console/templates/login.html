@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Sign in{% endblock %}
+{% block content %}
+<section class="card login">
+  <p class="eyebrow">testers</p>
+  <h2>Sign in</h2>
+  {#- No form token: there is no session before the sign-in (architecture §20.2). -#}
+  <form method="post" action="{{ urls.LOGIN }}" autocomplete="on">
+    <label class="field">name
+      <input type="text" name="name" autocomplete="username" required autofocus />
+    </label>
+    <label class="field">access code
+      <input type="password" name="code" autocomplete="current-password" required />
+    </label>
+    <button type="submit" class="primary">Sign in</button>
+    {% if login_failed %}
+    <p class="message" role="alert">The name or the access code is not correct.</p>
+    {% endif %}
+  </form>
+</section>
+{% endblock %}

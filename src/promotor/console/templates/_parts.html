@@ -1,0 +1,60 @@
+{#- Shared template parts. Import them `with context`: the form macro reads the form token of
+    the session from the values that `render()` gives.
+
+        {% from "_parts.html" import form, api_error, status_label with context %} -#}
+
+{#- A form that changes state. It puts the form token in the form; without the token the console
+    answers `403` (architecture §20.2). Use it for every `POST`:
+
+        {% call form(urls.item_approve(campaign.id, item.id)) %}
+          <input type="hidden" name="content_hash" value="{{ item.content_hash }}" />
+          <button type="submit">Approve</button>
+        {% endcall %} -#}
+{% macro form(action, class="") -%}
+{%- if form_token is not defined or not form_token -%}
+{{ fail("the form macro has no form token: import it 'with context', on a page behind the session guard") }}
+{%- endif -%}
+<form method="post" action="{{ action }}"{% if class %} class="{{ class }}"{% endif %}>
+  <input type="hidden" name="{{ form_token_field }}" value="{{ form_token }}" />
+  {{ caller() }}
+</form>
+{%- endmacro %}
+
+{#- An error answer of the api (`ApiError`): its code and its details (architecture §20.3,
+    "Errors"). A `502` is shown as "try again". -#}
+{% macro api_error(error) -%}
+<div class="alert" role="alert" data-error-code="{{ error.code }}" data-error-status="{{ error.status }}">
+  {% if error.try_again %}
+  <p class="alert-title">The service did not answer. Try again.</p>
+  {% else %}
+  <p class="alert-title">The request was refused.</p>
+  {% endif %}
+  <p class="alert-code">{{ error.status }} <code>{{ error.code }}</code></p>
+  {% if error.details is string %}
+  <p class="alert-body">{{ error.details }}</p>
+  {% elif error.details is mapping %}
+  <ul class="details">
+    {% for key, value in error.details.items() %}
+    <li><code>{{ key }}</code>: {{ value if value is string else value | tojson }}</li>
+    {% endfor %}
+  </ul>
+  {% elif error.details is iterable %}
+  <ul class="details">
+    {% for detail in error.details %}
+    {% if detail is mapping and detail.msg is defined %}
+    <li>{% if detail.loc is defined %}<code>{{ detail.loc | join(".") }}</code>: {% endif %}{{ detail.msg }}</li>
+    {% else %}
+    <li>{{ detail if detail is string else detail | tojson }}</li>
+    {% endif %}
+    {% endfor %}
+  </ul>
+  {% elif error.details is not none %}
+  <p class="alert-body">{{ error.details | tojson }}</p>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{#- The status of an item, a campaign, an event, a proposal or a connection. -#}
+{% macro status_label(value) -%}
+<span class="status" data-status="{{ value }}">{{ value | replace("_", " ") }}</span>
+{%- endmacro %}

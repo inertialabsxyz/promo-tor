@@ -25,9 +25,14 @@ from promotor.db.models import ApiKey, Organisation
 from promotor.observability import register_secret
 from promotor.schemas.enums import ActorType
 
+# The signature itself is in `signing.py`, which the console can import (architecture §19 item 60).
+# The explicit `as` form exports the names again for `webhooks/outbound.py` and the tests.
+from promotor.signing import SIGNATURE_HEADER as SIGNATURE_HEADER
+from promotor.signing import _signature
+from promotor.signing import sign as sign
+
 API_KEY_PREFIX = "ptk_"
 WEBHOOK_SECRET_PREFIX = "whsec_"
-SIGNATURE_HEADER = "X-Promotor-Signature"
 ACTOR_HEADER = "X-Actor"
 MAX_ACTOR_LENGTH = 200
 
@@ -143,17 +148,6 @@ def generate_webhook_secret() -> str:
 
 
 # --- Webhook signatures -----------------------------------------------------------------------
-
-
-def _signature(secret: str, timestamp: int, body: bytes) -> str:
-    message = str(timestamp).encode("ascii") + b"." + body
-    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
-
-
-def sign(secret: str, body: bytes, now: datetime) -> str:
-    """The `X-Promotor-Signature` header value for `body`, signed at `now`."""
-    timestamp = int(now.timestamp())
-    return f"t={timestamp},v1={_signature(secret, timestamp, body)}"
 
 
 def verify_signature(

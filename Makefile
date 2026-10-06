@@ -1,5 +1,5 @@
 .PHONY: check lint typecheck test test-unit test-integration test-invariants test-eval fix \
-	install db-up migrate run worker
+	install db-up migrate run worker console
 
 # CI gate: must pass before every commit.
 check: lint typecheck test
@@ -13,7 +13,7 @@ typecheck:
 
 # All tests except the agent evals. Integration and invariant tests need Postgres (make db-up).
 test:
-	pytest tests/unit tests/integration tests/invariants
+	pytest tests/unit tests/integration tests/invariants tests/console
 
 test-unit:
 	pytest tests/unit
@@ -49,3 +49,7 @@ run:
 
 worker:
 	python -m promotor.worker
+
+# The review console (architecture §18, §20). It needs only the PROMOTOR_CONSOLE_ settings.
+console:
+	uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log
