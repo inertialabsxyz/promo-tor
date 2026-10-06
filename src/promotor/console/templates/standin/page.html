@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form with context %}
+{% block title %}Host stand-in{% endblock %}
+{% block styles %}
+<style>
+  .standin-note { border-style: dashed; }
+  .standin-note p { margin: 0; }
+</style>
+{% endblock %}
+{% block content %}
+<h2>Host stand-in</h2>
+<section class="card standin-note">
+  <p class="eyebrow">test tool</p>
+  <p>These two forms stand in for the ticket system, which will send these notifications later.
+    They send signed webhooks to the api for the event <code>{{ campaign.host_event_ref }}</code>,
+    as the host does. Current event status: {{ campaign.event_status.value }}, facts version
+    {{ campaign.facts_version }}.</p>
+</section>
+
+<div class="grid">
+  <section class="card" id="event-change">
+    <p class="eyebrow">test tool: stands in for the ticket system</p>
+    <h3>Event change</h3>
+    {% call form(urls.standin_event_change(campaign.id)) %}
+      <label class="field">change
+        <select name="type">
+          {% for change in change_types %}<option value="{{ change }}">{{ change | replace("_", " ") }}</option>{% endfor %}
+        </select>
+        <span class="hint">Only <em>updated</em> sends the event fields below, which replace the event.
+          <em>cancelled</em> stops every pending item. <em>sold out</em> pauses them.</span>
+      </label>
+      <fieldset>
+        <legend>event (for an update)</legend>
+        <label class="field">title
+          <input type="text" name="title" value="{{ event.title }}" />
+        </label>
+        <label class="field">description
+          <textarea name="description">{{ event.description }}</textarea>
+        </label>
+        <label class="field">date and time
+          <input type="text" name="eventDate" value="{{ event.eventDate }}" placeholder="2026-12-01T19:30:00+01:00" />
+          <span class="hint">With a UTC offset, for example <code>+01:00</code>.</span>
+        </label>
+        <label class="field">venue
+          <input type="text" name="venue" value="{{ event.venue }}" />
+        </label>
+        <label class="field">price
+          <input type="text" name="price" value="{{ event.price }}" />
+        </label>
+        <label class="field">category
+          <input type="text" name="category" value="{{ event.category }}" />
+        </label>
+        <label class="field">image URL
+          <input type="text" name="imageUrl" value="{{ event.imageUrl }}" />
+        </label>
+      </fieldset>
+      <button type="submit" class="primary">Send the event change</button>
+    {% endcall %}
+  </section>
+
+  <section class="card" id="sales">
+    <p class="eyebrow">test tool: stands in for the ticket system</p>
+    <h3>Sales snapshot</h3>
+    {% call form(urls.standin_sales(campaign.id)) %}
+      <label class="field">tickets sold
+        <input type="number" name="tickets_sold" min="0" value="{{ sales.tickets_sold }}" required />
+      </label>
+      <label class="field">capacity
+        <input type="number" name="capacity" min="1" value="{{ sales.capacity }}" required />
+      </label>
+      <p class="hint">The console sets the time of the snapshot.</p>
+      <button type="submit" class="primary">Send the sales snapshot</button>
+    {% endcall %}
+  </section>
+</div>
+{% endblock %}
