@@ -23,13 +23,18 @@ and brings the documents up to date. It adds no page and no feature.
   were built in parallel and each linked to the other's pages by the names in
   `console/urls.py`. Nothing has yet proved those links, or a full flow across the two.
 - `tests/console/conftest.py` gives a console app that is connected to the real api app in the
-  same process. `tests/integration/test_end_to_end.py` shows how the Phase A tests run the
-  worker's tick with a controlled clock.
+  same process, on the fixtures of `tests/conftest.py` (`rt`, `org`, `clock`).
+  `tests/integration/test_end_to_end.py` shows how the Phase A tests run the worker's tick
+  with a controlled clock. `tests/scheduling.py` has `fake_only`, `tick` and `fake_channel`;
+  `tests/agenting.py` has `agent_on` and `run_agent` for the scripted agent model.
+- `pyproject.toml` has the console's templates and static files as package data, so the image
+  holds them.
 
 ### Your Task
 
-1. `tests/console/test_console_end_to_end.py` — through the console only (no direct call to
-   the api from the test):
+1. `tests/console/test_console_end_to_end.py` — through the console only. The test makes no
+   direct call to the api. It can advance the clock, run the worker's tick and run the
+   scripted agent model with the helpers above, because the console has no page for these:
    - the test of architecture §20.6: an event typed in the form, each item approved, the
      worker's tick, and each item published on the recording fake channel, with its link on
      the campaign page;
@@ -41,8 +46,11 @@ and brings the documents up to date. It adds no page and no feature.
 2. Follow every link between the pages of B.1b and B.1c in a test, and assert that no route of
    the console answers `501`. Remove any stub that is left.
 3. `docker-compose.yml` — add a `console` service that runs the console command of the same
-   image against the `api` service, with test values for the tester and the session key that
-   are clearly not for production. Extend `tests/unit/test_packaging.py`.
+   image (architecture §18) against the `api` service, on port 8080 of the local machine,
+   with test values for the tester and the session key that are clearly not for production.
+   Do not give it the environment of the `x-app` block: the console gets no database URL and
+   no encryption key (architecture §18). Update the comment at the top of the `Dockerfile` for
+   the third command. Extend `tests/unit/test_packaging.py`.
 4. `fly.console.toml` — the console as a second Fly app from the same image (architecture §18,
    §19 item 55): one process, an HTTP service with a `GET /healthz` check, no release command
    and no secret in the file. Extend `tests/unit/test_packaging.py`. **Do not create the app
@@ -53,8 +61,9 @@ and brings the documents up to date. It adds no page and no feature.
    login is for the test period (requirements D11).
 6. `docs/requirements-trace.md` — add the rows for FR-20, FR-21, FR-22, NFR-9, EV-15 and
    EV-16, and update the scope line. Update the status in `README.md`, `CLAUDE.md` and the
-   header of the architecture document: B.1 is built. Update `.claude/rules/testing.md` for
-   the `make test` directories.
+   architecture document (its header, and the "not built yet" lines of §20 and §20.6): B.1 is
+   built. Update `.claude/rules/testing.md` for the `make test` directories and for the EV-15
+   modules, one for each area.
 7. Scope sweep — compare the console with requirements §3 "Out of scope", with FR-20 to FR-22
    and with architecture §20.5. Remove what the specification does not ask for. Report in the
    PR body each point of architecture §19 items 52 to 62 that the build changed.
@@ -64,18 +73,24 @@ and brings the documents up to date. It adds no page and no feature.
 - The public API and every file of Phase A under `src/promotor/`.
 - The behaviour of the console pages. Correct a defect that a test of this phase finds, with
   a regression test, and name it in the PR body. Do not add a page or an action.
-- `fly.toml` — the api and the worker do not change.
+- `fly.toml` — the api and the worker do not change. The api, worker and `migrate` services
+  of `docker-compose.yml` do not change.
 - Do not run `fly` commands that create, change or deploy an app.
 
 ### Verification
 
 ```bash
 make check                                   # → pass
-pytest tests/console tests/invariants -q     # → pass; EV-1 to EV-16 all have a module
-grep -rn "501\|stub — owner implements" src/promotor/console/
+pytest tests/console tests/invariants -q     # → pass
+ls tests/invariants | sed -nE 's/^test_(ev[0-9]+).*/\1/p' | sort -u | wc -l
+                                             # → 16 (EV-1 to EV-16 each have a module)
+grep -rn "501\|stub — owner implements" src/promotor/console/pages/
                                              # → no output
-docker compose up -d --wait && curl -s localhost:8080/healthz
-                                             # → the console answers (use the port that you set)
+docker compose up -d --build && curl -s --retry 10 --retry-connrefused localhost:8080/healthz
+                                             # → the health answer of the console
+curl -s -o /dev/null -w "%{http_code}\n" localhost:8080/login
+                                             # → 200 (the image holds the templates)
+docker compose down
 grep -c "FR-20\|FR-21\|FR-22\|NFR-9\|EV-15\|EV-16" docs/requirements-trace.md
                                              # → 6 or more
 ```
