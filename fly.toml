@@ -40,6 +40,12 @@ primary_region = "iad"
     timeout = "5s"
     grace_period = "20s"
 
+# Fly starts the worker again each time its process stops. Without this section, Fly stops the
+# attempts after ten failures, and nothing starts the worker again (it gets no request).
+[[restart]]
+  policy = "always"
+  processes = ["worker"]
+
 [[vm]]
   size = "shared-cpu-1x"
   memory = "512mb"

@@ -83,6 +83,11 @@ def test_fly_sends_traffic_only_to_the_api_and_never_stops_it() -> None:
     assert "services" not in fly
 
 
+def test_fly_always_starts_the_worker_again() -> None:
+    # No request starts a stopped worker, so the restart policy must not have a limit.
+    assert _fly()["restart"] == [{"policy": "always", "processes": ["worker"]}]
+
+
 def test_fly_runs_in_production_mode_and_holds_no_secret() -> None:
     fly = _fly()
     # Production mode makes the fake channel unavailable; the secrets are set with `fly secrets`.
