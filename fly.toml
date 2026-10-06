@@ -5,8 +5,8 @@
 # `app` is the name of the Fly app, and it is part of the public address: change it if the name
 # is not available.
 app = "promo-tor"
-# The region nearest the Neon database.
-primary_region = "iad"
+# The region nearest the Neon database (aws-eu-central-1, Frankfurt).
+primary_region = "fra"
 
 [build]
   dockerfile = "Dockerfile"
