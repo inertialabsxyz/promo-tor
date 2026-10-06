@@ -1,9 +1,9 @@
 # Promo-tor — Requirements
 
 **Project:** promo-tor
-**Version:** 0.3 (draft)
+**Version:** 0.4 (draft)
 **Companion:** `promo-tor-architecture.md` (stack, data model, API contract)
-**Date:** 2026-10-02
+**Date:** 2026-10-06
 **Owner:** Andy (Forward Deployed Engineer)
 
 ---
@@ -25,7 +25,7 @@ Approval is not the end of a campaign's life. Sales can lag, a post can underper
 - Remove the manual copy-and-paste step between an approved promo kit and the channels it is published to.
 - Deliver the full campaign cadence (announce → mid-cycle → last-call) from a single approval session.
 - Guarantee that what is published is exactly what a human approved, and that nothing goes out that is stale or wrong.
-- Start embedded in the ticket system, but be usable without it later (D3).
+- Be usable without the ticket system: promo-tor has its own review screen, and the ticket system connects to it later (D3, D11).
 - Keep a campaign working after approval: watch how it performs and propose adjustments, so staff react to results without having to watch for them (D9).
 
 ### Non-goals (v1)
@@ -53,10 +53,11 @@ Approval is not the end of a campaign's life. Sales can lag, a post can underper
 - Status reporting back to the host.
 - Collecting aggregate campaign metrics: post metrics from X and Instagram, aggregate email stats from the provider, and ticket sales pace from the host.
 - A campaign agent that reviews live campaigns on a schedule and on events, and raises proposals for staff to accept or reject.
+- A review screen (the **console**) with a tester login, for one organisation: staff type in an event, then review, approve, schedule and follow the campaign in promo-tor (Phase B.1 — see §13).
 
 ### Out of scope (v1)
 
-- A standalone user interface and user accounts (Phase B — see §13).
+- User accounts and a production login for the console (later in Phase B — see §13). The tester login (FR-21) is for the test period only.
 - Multi-tenant self-service onboarding and billing.
 - Paid promotion / ad campaigns.
 - Analytics dashboards and reporting beyond publish status, platform post links, and the aggregate metrics the campaign agent uses.
@@ -79,6 +80,8 @@ Phase A: the ticket system hosts the review/approval UI and is promo-tor's only 
 - promo-tor's public API is the complete product — every action the ticket system's UI performs goes through it, and no workflow logic lives only in the ticket system;
 - events enter through a generic event interface (payload + change webhooks), never via ticket-system database IDs or internals;
 - promo-tor has its own notion of an **organisation** with connected channels; it does not borrow the ticket system's user model. The acting user's identity is passed in for audit.
+
+*Changed on 2026-10-06 (D11):* Phase A was built as the API alone. The review screen is built in promo-tor first, and the ticket system does not build one. The three rules above still hold, and they are what makes D11 possible.
 
 **D4 — The host remains the source of truth for event facts.**
 Approved content is only correct while the facts it was generated from still hold. The host notifies promo-tor of event changes (date/time, venue, price, title), cancellation and sell-out. A change to a fact voids the approval of every unpublished item that depends on it and removes it from the schedule until re-approved.
@@ -103,6 +106,15 @@ promo-tor runs an LLM-backed campaign agent that reviews each live campaign agai
 - **Email provider:** **Resend** — a broadcast sent to a provider audience ID (D5).
 - **Asset store:** an **S3-compatible** object store, **Cloudflare R2** in production. The code targets the S3 API so the provider is configuration (D6).
 - **Agent model:** the Anthropic API, defaulting to **Claude Opus 5.5**. The model is configuration; the agent eval set (§12) is run across candidate models, and its results decide which model is used.
+
+**D11 — promo-tor's own review screen comes first.**
+The plan in D3 was that the ticket system hosts the review screen. Instead, promo-tor builds the screen itself, as the first part of Phase B, before the ticket system connects. Rationale: the ticket system is live, and this proves promo-tor from campaign creation to published items with no change to it. The rules:
+- the screen (the **console**) is a client of the public API and nothing more. It runs as its own process, does every action through the API, and has no path of its own into the database. Thus a different client can replace it later (D3);
+- it is the final review screen, not a prototype. The ticket system will open it with a link and does not build a second one (inertialabsxyz/efimera-ticket#58);
+- it serves one organisation. That organisation's API key and webhook secret stay on the console's server and never reach the browser;
+- it has a login from the first day, because it can publish to real accounts. For the test period the login is a name and an access code for each tester, as in the promo-kit console. This login is withdrawn before public testing; what replaces it is open (§10).
+
+*(Alternative: the ticket system hosts the screen, as first planned — rejected for now; it needs a change to a live system before promo-tor is proven.)*
 
 ---
 
@@ -158,6 +170,21 @@ Proposals never target already-published items. The number of open proposals per
 
 **FR-19 — Sold-out replacement.** On a sold-out notification the pending items are paused (FR-6) and the agent proposes a replacement for the paused last-call — a "sold out / join the waitlist" post, generated through promo-kit — for staff to accept. Accepting it approves and schedules the replacement; the paused original is cancelled.
 
+**FR-20 — Review console.** promo-tor serves a review screen for the staff of one organisation (D11). A signed-in member of staff can:
+- create a campaign from an event typed into a form;
+- list the campaigns, and see one campaign with each item, its poster, status, slot, the link to the published post and the failure code of a failed item;
+- edit an item and regenerate an asset;
+- approve each item. The approval carries the content hash and the facts version that the screen showed; a refusal because one of them changed is shown as "the content changed, look again";
+- set or change a slot, and publish now;
+- pause, resume and cancel one item, and use the kill switch for an event;
+- connect and disconnect the channels, and see the status of each connection;
+- see the campaign agent's proposals, and accept or reject each one.
+Each of these is a call to the public API (NFR-9). The console adds no action that the API does not have.
+
+**FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. A tester can sign out. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). This login is for the test period only (D11).
+
+**FR-22 — Host stand-in.** Until the ticket system is connected, the console has a form that sends an event change (updated, cancelled, sold out) and a form that sends a sales snapshot. The console signs these calls as the host does and sends them to the same public webhooks (FR-6, FR-15). The forms are removed when the ticket system sends these notifications.
+
 ---
 
 ## 6. Non-functional requirements
@@ -168,7 +195,7 @@ Proposals never target already-published items. The number of open proposals per
 
 **NFR-3 — Security.** Authenticated API access. Channel tokens and provider keys are encrypted at rest, held server-side only, and never echoed in responses or logs. Least-privilege OAuth scopes. Inbound host webhooks are signature-verified.
 
-**NFR-4 — Data minimisation.** No recipient personal data is stored (D5). Staff identity is stored only as the actor reference supplied by the host.
+**NFR-4 — Data minimisation.** No recipient personal data is stored (D5). Staff identity is stored only as the actor reference supplied by the host or, from the console, the tester's name (FR-21).
 
 **NFR-5 — Observability.** Structured logs and metrics: items scheduled/published/failed per channel, publish latency against the scheduled time, token refresh failures, agent runs and failures, proposals created/accepted/rejected/expired, and agent LLM usage and cost.
 
@@ -178,6 +205,8 @@ Proposals never target already-published items. The number of open proposals per
 
 **NFR-8 — Bounded agent.** Each agent run has a time limit and a token/cost budget; the agent's tools are an allow-list of read operations plus "create proposal" and "call promo-kit regenerate". Agent runs are isolated from the publish pipeline — an agent failure, timeout or budget exhaustion is logged and never delays or blocks publishing.
 
+**NFR-9 — The console is only a client.** The console has no connection to the database and uses no service code of promo-tor. It reaches promo-tor only through the public HTTP API, with the organisation's API key held on its server (D11). The API key, the webhook secret, the access codes and the session key never appear in a page, a response or a log (NFR-3).
+
 ---
 
 ## 7. User stories
@@ -186,7 +215,8 @@ Proposals never target already-published items. The number of open proposals per
 - *As centre staff,* I want to be sure that what goes out is exactly what I approved, and that nothing goes out with an old date or price.
 - *As centre staff,* if an event is cancelled, I want everything still scheduled to stop immediately.
 - *As centre staff,* I want the event to have a shareable landing page without asking anyone to build one.
-- *As the host system,* I want to drive promo-tor entirely through its API so its UI can live inside mine for now.
+- *As the host system,* I want to drive promo-tor entirely through its API, so I can connect to it later with no change to promo-tor.
+- *As centre staff,* I want to review and approve a campaign in promo-tor itself, so we can use it before the ticket system is connected.
 - *As the centre,* I want to connect our Instagram and X accounts once, not re-enter credentials per event.
 - *As centre staff,* if an event is selling slowly, I want to be told and handed a ready-to-approve fix, not a chart.
 - *As centre staff,* when an event sells out, I want the last-call replaced with a "sold out" message I can approve in one click.
@@ -196,7 +226,7 @@ Proposals never target already-published items. The number of open proposals per
 
 ## 8. Inputs and outputs (summary)
 
-**Inputs:** an event (promo-kit's input fields plus a host event reference); event-change notifications; ticket sales pace (aggregate); edits, approvals, schedule overrides and proposal accept/reject decisions from the host UI; channel connections; an email provider list ID; aggregate metrics from X, Instagram and the email provider.
+**Inputs:** an event (promo-kit's input fields plus a host event reference); event-change notifications; ticket sales pace (aggregate); edits, approvals, schedule overrides and proposal accept/reject decisions from the console or the host; channel connections; an email provider list ID; aggregate metrics from X, Instagram and the email provider.
 
 **Outputs:** a campaign with per-item content versions, approvals, schedule and status; published posts, emails and landing pages; agent proposals with rationale; outbound webhooks and an audit trail.
 
@@ -229,6 +259,8 @@ Proposals never target already-published items. The number of open proposals per
 9. **Agent triggers and cadence** — *working default (configurable):* one run a day per active campaign; a review 24h after each post is published; a run when sales cross 50%, 75% or 90% of capacity.
 10. **Sales pace signal** — *working default:* the host sends tickets sold, capacity and an as-of time. How often is the host's choice.
 11. **Proposal notifications** — *working default:* the host webhook only. Should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
+12. **Production login for the console** — the tester login (FR-21) is withdrawn before public testing. What replaces it is open (e.g. Google sign-in with a domain allowlist, the same rule as the ticket system).
+13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* staff go back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
 
 "Working default" items are built as configuration with the stated default and still need confirming; the architecture doc (§19) lists them with the other choices made there.
 
@@ -257,12 +289,16 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 - **EV-6 — Idempotent publishing.** Retrying a publish after a timeout or crash produces exactly one post/send. *(FR-5, NFR-2)*
 - **EV-7 — Schedule correctness.** Items publish at their scheduled time (time-zone aware), and missed slots honour the grace window. *(FR-4, NFR-2)*
 - **EV-8 — Channel constraints.** Content sent to each adapter meets that platform's limits and formats (e.g. JPEG at a public URL for Instagram). *(FR-9, FR-11)*
-- **EV-9 — Secrets stay secret.** Channel tokens and provider keys never appear in API responses or logs. *(NFR-3)*
+- **EV-9 — Secrets stay secret.** Channel tokens and provider keys never appear in API responses or logs; the console's API key, webhook secret, access codes and session key never appear in its pages, responses or logs. *(NFR-3, NFR-9)*
 - **EV-10 — No recipient PII.** No recipient personal data is accepted or stored — including in metrics intake. *(D5, NFR-4, FR-15)*
 - **EV-11 — Agent only proposes.** Nothing the campaign agent does, by any tool call, approves, publishes, schedules, cancels or edits an item; its only effects are proposals (and promo-kit regenerate calls). An open or rejected proposal never publishes. *(D9, NFR-8)*
 - **EV-12 — Acceptance is approval.** Accepting a proposal records an approval, by the acting user, bound to the hash of the exact content accepted (including staff edits); that content then satisfies EV-1 and EV-2 like any other approved item. *(FR-18, D2)*
 - **EV-13 — Stale proposals expire.** A proposal whose slot has passed, whose base content or schedule changed, whose event facts changed, or whose event was cancelled or sold out cannot be accepted — so no proposal can publish after cancellation (EV-5). *(FR-17, D4, FR-6, FR-12)*
 - **EV-14 — Agent failure is isolated.** An agent error, timeout or exhausted budget does not delay or block any approved item's publish. *(NFR-8)*
+- **EV-15 — The console is only a client.** The console imports no database or service module, and each action it does is a call to the public API — the host stand-in forms included, which go through the signed webhooks. *(D11, FR-20, FR-22, NFR-9)*
+- **EV-16 — No console without a login.** No console page or action other than the login page is served without a valid tester session. A forged or expired session, and the session of a tester who was removed, are refused. A request that changes state without the console's own token is refused. With no testers configured the console does not start. *(FR-21)*
+
+The console adds no path to a channel: all that it does goes through the API, so EV-1 to EV-14 hold for it with no change. EV-15 and EV-16 are the two invariants of its own.
 
 **Agent evals.** The *quality* of proposals is not an invariant. It is checked by an eval set: a fixed golden set of campaign scenarios (e.g. slow sales, underperforming post, sell-out, healthy campaign where no proposal is the right answer) run through the real model. Each scenario is checked by objective, code-checkable assertions — no human or model judgment — for relevance (the proposal is of a kind the scenario accepts), timeliness (its slot is inside the valid window) and restraint (no proposal where none is expected). The eval set is a release gate for changes to the agent's prompt, tools or model, not a per-commit test. It can be run across several candidate models in one pass and reports each model's pass rate, cost and latency side by side; that comparison is how the agent's model is chosen (D10).
 
@@ -270,7 +306,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 
 ## 13. Phased delivery
 
-**Phase A — Embedded in the ticket system.** The ticket system is the only client and hosts the UI.
+**Phase A — The API.** Built. The plan was that the ticket system is the only client and hosts the UI; D11 changed that plan after Phase A was built.
 
 1. Foundation: campaign store, promo-kit client, edit/version/approve (FR-1–FR-3), API auth, event-change intake (FR-6), audit trail (FR-14), host webhooks (FR-13).
 2. Scheduler and publish pipeline (FR-4, FR-5, FR-12) with a fake channel.
@@ -280,4 +316,10 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 6. Instagram (FR-7, FR-11).
 7. Campaign agent: metrics intake (FR-15), agent triggers and runs (FR-16), proposals and review (FR-17, FR-18), sold-out replacement (FR-19), agent evals. Depends on the scheduler (A.2) and at least one live channel; channel metrics are added per channel as each ships.
 
-**Phase B — Standalone.** promo-tor's own UI and login, manual/generic event entry, multi-organisation onboarding, and Meta app review for third-party accounts.
+**Phase B — Standalone.**
+
+1. Review console (B.1): promo-tor's own review screen with a tester login and manual event entry, for one organisation (D11; FR-20, FR-21, FR-22; NFR-9; EV-15, EV-16). Depends on Phase A.
+
+Later in Phase B, not yet planned: a production login in place of the tester login (§10), multi-organisation onboarding, and Meta app review for third-party accounts.
+
+The connection of the ticket system — a link to the console, the event changes, the sales snapshots and the webhooks — is work in the ticket system (inertialabsxyz/efimera-ticket#58). It starts after B.1.

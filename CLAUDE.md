@@ -14,8 +14,9 @@ any other host.
 channel), A.3 (landing page and poster hosting), A.4 (email, with the encrypted connection
 store), A.5 (X, with the shared OAuth helpers and token refresh), A.6 (Instagram), A.7 (campaign
 agent: metrics intake, triggers and runs, proposals and review, agent evals) and A.8 (integration:
-end-to-end tests, the requirements trace, the deployment guide). Phase B (standalone) is not
-started. Spec: `docs/promo-tor-requirements.md` (what and why) and
+end-to-end tests, the requirements trace, the deployment guide). Phase B.1 (the review console:
+promo-tor's own review screen with a tester login, D11) is specified and not built; the rest of
+Phase B is not planned. Spec: `docs/promo-tor-requirements.md` (what and why) and
 `docs/promo-tor-architecture.md` (stack, data model, API contract). Trace of each requirement to
 its module and test: `docs/requirements-trace.md`. Deployment: `docs/deployment.md`. Phased build
 briefs: `prompts/`.
@@ -38,8 +39,9 @@ briefs: `prompts/`.
 - **Publish exactly once** — scheduled items survive restarts; publishing is idempotent (NFR-2).
 - **The host owns event facts** — event changes void dependent approvals; cancellation stops
   everything pending (D4).
-- **API-first** — the public API is the whole product; the ticket system is its first client, and
-  a standalone UI later is just another one (D3).
+- **API-first** — the public API is the whole product. promo-tor's own review console is a client
+  of it and nothing more: its own process, no path into the database. The ticket system is
+  another client, and connects later (D3, D11).
 - **No recipient PII** — email goes to a provider list ID; the audience stays with the host (D5).
 - **Credentials stay server-side** — channel tokens and provider keys are encrypted at rest and
   never echoed in responses or logs (NFR-3).
@@ -100,4 +102,5 @@ invariant tests need the local Postgres (`make db-up`).
   eval set (`make test-eval`), which calls the real model and is never part of `make check`.
 - Validate untrusted input at the API boundary (including signature-verified host webhooks);
   trust internal types.
-- Channel tokens and provider keys are server-side only — never echoed in responses or logs.
+- Channel tokens and provider keys are server-side only — never echoed in responses or logs. The
+  same holds for the console's API key, webhook secret, access codes and session key.

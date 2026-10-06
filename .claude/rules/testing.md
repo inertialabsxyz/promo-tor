@@ -42,8 +42,8 @@ adds behaviour without a test, or fixes a bug without a regression test, is inco
 
 The invariants in requirements §12 are load-bearing: they are how the "publish exactly what was
 approved, never twice, never stale" guarantee (D2, D4) is enforced. Any change that touches
-approval, the scheduler, the publish pipeline, event-change handling, a channel adapter or the
-campaign agent **must** keep the relevant invariant test green — and add a new assertion when it
+approval, the scheduler, the publish pipeline, event-change handling, a channel adapter, the
+campaign agent or the review console **must** keep the relevant invariant test green — and add a new assertion when it
 introduces new behaviour.
 
 If a behaviour genuinely cannot be exercised without infrastructure that is unavailable in tests
@@ -77,12 +77,14 @@ call and a scripted fake model, then assert on what was (and was not) published.
 | EV-6 Idempotent publishing | a retry after timeout/crash yields exactly one post/send | FR-5, NFR-2 |
 | EV-7 Schedule correctness | time-zone-aware publish times; grace window honoured | FR-4, NFR-2 |
 | EV-8 Channel constraints | each adapter receives content within platform limits/formats | FR-9, FR-11 |
-| EV-9 Secrets stay secret | tokens/keys never appear in responses or logs | NFR-3 |
+| EV-9 Secrets stay secret | tokens/keys never appear in responses, console pages or logs | NFR-3, NFR-9 |
 | EV-10 No recipient PII | no recipient personal data is accepted or stored, incl. metrics | D5, NFR-4, FR-15 |
 | EV-11 Agent only proposes | no agent action approves, publishes, schedules, cancels or edits | D9, NFR-8 |
 | EV-12 Acceptance is approval | accepting a proposal approves exactly the accepted content's hash | FR-18, D2 |
 | EV-13 Stale proposals expire | a stale proposal (slot passed, base/facts changed, cancelled or sold out) can't be accepted | FR-17, D4, FR-6, FR-12 |
 | EV-14 Agent failure is isolated | an agent error/timeout/budget stop never blocks a publish | NFR-8 |
+| EV-15 Console is only a client | the console imports no database or service module; each action is a public API call | D11, FR-20, FR-22, NFR-9 |
+| EV-16 No console without a login | no console page or action is served without a valid tester session and form token | FR-21 |
 
 **Agent evals** are separate from the invariants: a golden set of campaign scenarios in
 `tests/eval/`, run through the real model and checked by objective, code-checkable assertions —
@@ -102,6 +104,7 @@ the one place a real LLM is called.
 | Channel adapters | Unit/integration against recorded platform responses | EV-8 |
 | Campaign agent | Invariant with a fake model scripted to attempt every tool | EV-11, EV-14 |
 | Proposal review | Integration + invariant | EV-12, EV-13 |
+| Review console | Console tests against the real api app in-process + invariant | EV-15, EV-16 |
 
 ## Lint & types
 

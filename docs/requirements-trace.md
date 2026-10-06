@@ -2,7 +2,8 @@
 
 **Project:** promo-tor
 **Date:** 2026-10-03
-**Scope:** Phase A (requirements §13). Phases A.1 to A.8 are built.
+**Scope:** Phase A (requirements §13). Phases A.1 to A.8 are built. Phase B.1 (FR-20, FR-21,
+FR-22, NFR-9, EV-15, EV-16) is specified and not built, so it has no rows here yet.
 
 This document connects each requirement in `promo-tor-requirements.md` to the code that implements
 it and to the tests that prove it. There is one row for each functional requirement (FR-1 to
