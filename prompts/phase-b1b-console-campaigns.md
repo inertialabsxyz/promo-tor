@@ -27,7 +27,13 @@ host stand-in page.
 - The session guard and the form token check apply to every route automatically. The form
   macro of `base.html` puts the token in a form.
 - `tests/console/conftest.py` gives a console app that is connected to the real api app in the
-  same process, with fakes for promo-kit and the channels, and a signed-in client.
+  same process, a signed-in client, a client with no session, and a fixture that submits a
+  form with its token. They are built on the fixtures of `tests/conftest.py` (`rt`, `org`,
+  `campaign`, `promokit`, `clock`), so a test can use both. To send every item to the
+  recording fake channel, a test module replaces the `settings` fixture with
+  `tests/scheduling.py` `fake_only`.
+- B.1a's style sheet has the general parts of a page, and `base.html` has a block for the
+  styles of one page.
 - Your stub, already registered: `console/pages/campaigns.py`. Each of its routes answers `501`.
 
 ### Your Task
@@ -43,14 +49,15 @@ host stand-in page.
    - set or change a slot, and publish now;
    - pause, resume and cancel an item;
    - the kill switch for the event.
-2. The poster — a console route that reads `GET /v1/blobs/{sha256}` through `ApiClient` and
-   passes the image on (architecture §19 item 58). The browser never gets the API key.
+2. The poster — the console route for it, with the path that `urls.py` gives. It reads
+   `GET /v1/blobs/{sha256}` through `ApiClient` and passes the image on (architecture §19
+   item 58). The browser never gets the API key.
 3. Approval — obey the rule of architecture §20.3 exactly. The form carries the `content_hash`
    and the `facts_version` that the page showed, and the console sends those values. It does
    not read the item again before the call. Show a `409` as "the content changed, look again",
    with the current content.
-4. Each item shows only the actions that its status permits (architecture §6). The api is the
-   judge: when it refuses an action, show its error code and details.
+4. The api is the judge of each action (architecture §6). When it refuses one, show its
+   error code and details (architecture §20.3, "Errors").
 5. Dates — `eventDate` and each slot are typed as a local date and time with a time zone, and
    sent with a UTC offset. Show each time with its zone.
 6. On the campaign page, link to the proposals page and to the host stand-in forms of that
@@ -63,15 +70,19 @@ host stand-in page.
      request that reaches the api is the one in the table of architecture §20.3. Include this
      case: the item changes after the page was shown; the approve call still carries the old
      hash, the api answers `409`, and nothing is approved (D2, EV-2).
-   - A test that the event form has only the fields of architecture §7, and that an added
-     field is refused (EV-10).
+   - In `tests/console/test_campaign_pages.py`, a test that the event form has only the fields
+     of architecture §7, and that an added field is refused (EV-10).
+   Add only files with these names. Do not add a helper module in `tests/`: B.1c could add
+   one with the same name.
 
 ### Do Not Touch
 
 - Frozen files of B.1a: `console/app.py`, `settings.py`, `auth.py`, `logging.py`, `client.py`,
-  `urls.py`, `templates/base.html`, `static/`, `tests/console/conftest.py`, `pyproject.toml`,
-  `Makefile`, `signing.py`. If one needs a change — for example, a missing `ApiClient`
-  method — stop and report. An edit would conflict with the parallel phase.
+  `urls.py`, each file directly in `console/templates/` (`base.html` and the shared parts),
+  `static/`, `tests/console/conftest.py`, `pyproject.toml`, `Makefile`, `.env.example`,
+  `signing.py`. If one needs a change — for example, a missing `ApiClient` method, a missing
+  path in `urls.py` or a missing fixture — stop and report. An edit would conflict with the
+  parallel phase. A style that only your pages need goes in the style block of your template.
 - `console/pages/connections.py`, `console/pages/proposals.py`, `console/pages/standin.py` and
   their templates — Phase B.1c is working on these right now, in parallel. Do not open them.
 - Every file of Phase A under `src/promotor/`. The public API is frozen.
@@ -89,10 +100,11 @@ pytest tests/console/test_campaign_pages.py tests/invariants/test_ev15_console_c
                                              # → pass
 grep -n "501\|B.1b stub" src/promotor/console/pages/campaigns.py
                                              # → no output
-git diff --name-only main...HEAD | grep -E 'pages/(connections|proposals|standin)|console/(app|auth|client|urls|settings|logging)\.py'
+git diff --name-only --diff-filter=a main...HEAD
+                                             # → src/promotor/console/pages/campaigns.py only (the one
+                                             #   file of `main` that you changed; all others are new)
+git diff --name-only main...HEAD | grep -vE '^(src/promotor/console/(pages/campaigns\.py|templates/campaigns/)|tests/(console|invariants)/test_)'
                                              # → no output (nothing frozen or of B.1c was touched)
-git diff --name-only main...HEAD | grep -vE '^(src/promotor/console/|tests/)'
-                                             # → no output
 ```
 
 Then run the review gate and open the draft PR (`.claude/rules/review-gate.md`,
