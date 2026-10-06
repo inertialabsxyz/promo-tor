@@ -55,6 +55,19 @@ def test_the_openapi_document_lists_exactly_the_architecture_paths(rt: Runtime) 
     assert listed == PATHS
 
 
+async def test_the_api_serves_no_user_interface(client: httpx.AsyncClient) -> None:
+    # Requirements §3 puts a user interface out of scope for Phase A, and architecture §7 lists
+    # what is served without a key. FastAPI's interactive documentation pages are neither.
+    for path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
+        response = await client.get(path)
+        assert response.status_code == 404, path
+        assert response.json()["error"] == "not_found"
+    # The contract itself is still published, as JSON.
+    document = await client.get("/openapi.json")
+    assert document.status_code == 200
+    assert document.headers["content-type"].startswith("application/json")
+
+
 def test_the_openapi_document_never_advertises_a_422(rt: Runtime) -> None:
     schema = create_app(rt).openapi()
     for path, operations in schema["paths"].items():

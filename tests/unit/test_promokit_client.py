@@ -171,3 +171,110 @@ async def test_a_failed_poster_download_is_rejected(
     promokit.unreachable = True
     with pytest.raises(PosterDownloadError):
         await client.fetch_poster(f"{fake.BASE_URL}/posters/3.png")
+
+
+# --- The published contract (promo-kit architecture §5, and the input bounds of its §10) ------
+
+
+async def test_the_largest_requests_promo_tor_accepts_are_inside_promokits_contract(
+    client: PromoKitClient, promokit: FakePromoKit
+) -> None:
+    # The bounds of `schemas.events.EventIn`, `CampaignOptions` and the tweak hint.
+    event = {
+        "title": "t" * 300,
+        "description": "d" * 5000,
+        "imageUrl": "https://host.test/" + "i" * 494,
+        "category": "c" * 512,
+        "eventDate": "2026-12-01T19:30:00+01:00",
+        "venue": "v" * 512,
+        "price": "p" * 512,
+    }
+    examples = ["e" * 5000] * 10
+    kit = await client.generate(event, platforms=["instagram", "x"], brand_voice_examples=examples)
+    assert kit.assets.social.status == "ok"
+    for asset in AssetName:
+        result = await client.regenerate(
+            asset,
+            event,
+            tweak_hint="h" * 500,
+            platforms=["instagram", "x"],
+            brand_voice_examples=examples,
+        )
+        assert result.status == "ok"
+    # No social platform enabled: promo-kit takes an empty list, and the default when it is absent.
+    assert (await client.generate(event, platforms=[])).assets.social.variants == []
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "location"),
+    [
+        ("/promokit", {"event": {"title": "Jazz"}}, ["body", "event", "description"]),
+        ("/promokit", {"event": {"description": "Live"}}, ["body", "event", "title"]),
+        (
+            "/promokit",
+            {"event": {"title": "t" * 301, "description": "Live"}},
+            ["body", "event", "title"],
+        ),
+        (
+            "/promokit",
+            {"event": {"title": "Jazz", "description": "Live", "venue": "v" * 513}},
+            ["body", "event", "venue"],
+        ),
+        (
+            "/promokit",
+            {"event": {"title": "Jazz", "description": "Live"}, "options": {"platforms": ["fb"]}},
+            ["body", "options", "platforms"],
+        ),
+        (
+            "/promokit",
+            {
+                "event": {"title": "Jazz", "description": "Live"},
+                "options": {"platforms": ["x", "x", "x"]},
+            },
+            ["body", "options", "platforms"],
+        ),
+        (
+            "/promokit",
+            {
+                "event": {"title": "Jazz", "description": "Live"},
+                "options": {"brandVoiceExamples": ["e"] * 11},
+            },
+            ["body", "options", "brandVoiceExamples"],
+        ),
+        (
+            "/promokit/regenerate",
+            {"asset": "banner", "event": {"title": "Jazz", "description": "Live"}},
+            ["body", "asset"],
+        ),
+        (
+            "/promokit/regenerate",
+            {
+                "asset": "email",
+                "event": {"title": "Jazz", "description": "Live"},
+                "options": {"tweakHint": "h" * 501},
+            },
+            ["body", "options", "tweakHint"],
+        ),
+    ],
+)
+async def test_the_fake_refuses_what_promokit_refuses(
+    promokit: FakePromoKit, path: str, body: dict[str, object], location: list[str]
+) -> None:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(promokit.handle))
+    response = await http.post(
+        fake.BASE_URL + path, json=body, headers={"Authorization": f"Bearer {fake.API_KEY}"}
+    )
+    assert response.status_code == 400
+    assert response.json()["error"] == "validation_error"
+    assert [detail["loc"] for detail in response.json()["details"]] == [location]
+
+
+async def test_the_fake_refuses_a_missing_or_wrong_key_as_promokit_does(
+    promokit: FakePromoKit,
+) -> None:
+    http = httpx.AsyncClient(transport=httpx.MockTransport(promokit.handle))
+    body = {"event": {"title": "Jazz", "description": "Live"}}
+    for headers in ({}, {"Authorization": "Bearer wrong"}):
+        response = await http.post(fake.BASE_URL + "/promokit", json=body, headers=headers)
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Invalid or missing API key"}

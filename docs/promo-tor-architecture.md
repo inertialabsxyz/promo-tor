@@ -1,13 +1,17 @@
 # Promo-tor — Architecture
 
 **Project:** promo-tor
-**Version:** 0.1 (draft)
-**Date:** 2026-10-02
+**Version:** 0.2 (Phase A as built)
+**Date:** 2026-10-03
 **Companion to:** `promo-tor-requirements.md` (referred to below as "requirements")
 
 This document fixes *how* promo-tor is built: the stack, the package layout, the data model and
 the API contract. The requirements remain the source of truth for *what* and *why*. Where this
 document makes a choice the requirements leave open, it is listed in §19 for confirmation.
+
+Phase A (A.1 to A.8) is built, and this document describes it as built. `requirements-trace.md`
+names the module and the test for each requirement. `deployment.md` tells how to put it into
+operation.
 
 ---
 
@@ -51,7 +55,7 @@ both survive restarts (NFR-2).
 | Agent LLM | `anthropic` (`AsyncAnthropic`), behind an `AgentModel` protocol | D9, D10 |
 | Logging / metrics | `structlog`, `prometheus-client` | NFR-5 |
 | Quality gate | `ruff`, `mypy --strict`, `pytest` + `pytest-asyncio`, via `make check` | `.claude/rules/testing.md` |
-| Local / test database | Postgres in Docker Compose | the test suite runs offline against it |
+| Local / test database | Postgres in Docker Compose | the test suite runs offline against it; the same Compose file also runs the migration step, the api and the worker (§18) |
 | Packaging | Docker (one image, two commands) | NFR-7 |
 
 ---
@@ -142,6 +146,10 @@ A.1 wires everything once so that no later phase edits a shared file:
 - **Lookups and views.** A later phase's service takes the organisation ID and the resource ID
   and does its own lookup with `campaigns.service.get_item` / `get_campaign` (a `404` outside
   the organisation). Its route builds the response with `campaigns.service.item_response`.
+
+No stub remains: every phase has landed, and no module raises `NotImplementedError`. The
+handling of it (the `501` handler, the worker's skip, "no violations" at approval) is still in
+the code and now has nothing to catch.
 
 **Frozen** files are changed only by A.1. During the one parallel step (A.3 with A.4) nothing
 frozen may change. A later *sequential* phase that truly needs a schema change adds a new
@@ -281,7 +289,10 @@ behalf of staff carry `X-Actor: <host's user reference>`, stored only as the aud
 Approving an item and accepting or rejecting a proposal must carry it (`400` without), because
 they record who decided. A signed host webhook carries the API key **and** the signature (§8).
 The OAuth callback carries neither: the platform's redirect is tied to the organisation by `state`.
-`GET /healthz` and `GET /metrics` are served at the root, outside `/v1`, without auth.
+`GET /healthz` and `GET /metrics` are served at the root, outside `/v1`, without auth. So is the
+OpenAPI document, `GET /openapi.json`: it describes the contract and holds no data. The
+interactive documentation pages that FastAPI can serve (`/docs`, `/redoc`) are not served: a user
+interface is out of scope for Phase A (requirements §3).
 
 **Errors.** `{ "error": "<code>", "details": ... }` with: `400` validation (never `422`),
 `401` bad or missing key or signature, `404` not found in this organisation, `409` state or
@@ -364,7 +375,15 @@ promo-kit's contract is in its own `docs/promo-kit-architecture.md` §5.
   variant names are used as-is: `announce`, `mid`, `lastcall`.
 - An unreachable promo-kit is a `502` to the caller; nothing is stored. So is a regeneration
   whose asset comes back with `status: "error"`: the existing versions are left as they are.
-  A `400` from promo-kit (it rejected the event) is passed on as a `400`.
+  A `400` from promo-kit (it rejected the event) is passed on as a `400`. Every other answer
+  that is not a `200` is a `502` too — a `401` (promo-tor's key for promo-kit is wrong) and a
+  `429` (promo-kit's per-key rate limit) included: neither is the caller's error, and the
+  request is not retried.
+- promo-tor's request bounds are promo-kit's (title 300, description 5,000, the other event
+  fields 512, a hint 500, ten brand-voice examples of 5,000 characters), so a request promo-tor
+  accepts is one promo-kit accepts. `platforms` holds only `instagram` and `x`, the two names
+  promo-kit allows. The fake promo-kit in the tests refuses what promo-kit refuses, so a drift
+  from the contract fails a test (checked against promo-kit's `main` on 2026-10-03).
 - Creating a campaign for an event promo-tor already holds, with a different tracked fact, is a
   fact change like any other (§8.1): the older campaigns' dependent approvals are voided.
 
@@ -808,6 +827,9 @@ counters are incremented — on `Settings.worker_metrics_port`.
 - **Fakes** in `tests/fakes/`: promo-kit, the recording channel, the asset store, the agent
   model, the host webhook receiver. Real adapters are tested with `httpx.MockTransport` against
   recorded platform responses.
+- **End to end.** `tests/integration/test_end_to_end.py` runs whole campaigns through the public
+  API and the worker's tick with the four real adapters together (A.8): the user story, a date
+  change, a cancellation, a sell-out, a worker restart and an expired connection.
 - **Invariants.** One module per invariant, `tests/invariants/test_ev<NN>_<name>.py`. For
   EV-8, EV-9 and EV-10, each channel or area adds its own module (e.g. `test_ev08_<channel>.py`,
   `test_ev10_metrics.py`), so parallel phases do not edit the same file.
@@ -833,6 +855,11 @@ One image; `api` runs uvicorn, `worker` runs `python -m promotor.worker`. Migrat
 release step against `database_url_direct`. One worker instance is enough at this volume;
 `SKIP LOCKED` keeps a second one safe. Neon's compute may be suspended when idle, so the first
 query after a pause can be slow: connections are opened with a retry.
+
+`docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
+runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
+routes every item to the fake channel. `deployment.md` gives the environment variables, the Neon
+URLs, key rotation and the setup of R2, Resend, X and Meta.
 
 ---
 
@@ -925,7 +952,7 @@ These go beyond what the requirements state. Each is built as described unless c
     twitter-text's configuration v3: weights by code point range, 23 for a URL, 2 for an emoji
     written as several code points. X's library also holds a list of valid domain endings and of
     valid emoji; promo-tor has neither (no dependency was added). Where they would be needed,
-    the reading that counts more is used: a bare domain (`centre.ie/jazz`) counts as a link if
+    the reading that counts more is used: a bare domain (`centre.example/jazz`) counts as a link if
     that is more. Two cases can still count less than X does — a URL whose domain ending X does
     not know, and an emoji sequence X does not recognise. X then refuses the post and the item
     fails with `channel_error`; nothing over the limit is ever published.
@@ -1016,3 +1043,12 @@ These go beyond what the requirements state. Each is built as described unless c
     draft is not an approval: the item still needs one before it publishes (EV-1).
 48. **The audit entry of a rejection does not hold the reason.** The reason is free text from
     staff; it is stored on the proposal, where the agent's later runs read it (FR-18).
+49. **The interactive API documentation is not served** (§7). FastAPI's `/docs` and `/redoc`
+    pages are a user interface, open to anyone, that requirements §3 does not ask for.
+    `/openapi.json` stays, so the host's developers can still read or render the contract.
+50. **A `401` or a `429` from promo-kit is a `502`** (§9). promo-kit's contract names both; to
+    promo-tor's caller each means "promo-kit could not be used", and staff try again.
+51. **A rotated encryption key re-encrypts nothing by itself** (§13). `MultiFernet` reads old
+    ciphertext for as long as the old key is listed; a credential moves to the new key when it is
+    next saved (a token refresh, a reconnect, `set-webhook`). There is no command that
+    re-encrypts everything, so an old key is retired by hand (`deployment.md` §5).
