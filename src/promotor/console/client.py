@@ -42,7 +42,7 @@ from promotor.schemas import (
     SalesSnapshotResponse,
     ScheduleRequest,
 )
-from promotor.schemas.enums import AssetName, ConnectionChannel, OAuthChannel, ProposalStatus
+from promotor.schemas.enums import AssetName, ConnectionChannel, OAuthChannel
 from promotor.signing import SIGNATURE_HEADER, sign
 
 API_PREFIX = "/v1"
@@ -116,10 +116,8 @@ class ApiClient:
 
     # --- Campaigns (§20.3) --------------------------------------------------------------------
 
-    async def list_campaigns(self, *, host_event_ref: str | None = None) -> CampaignListResponse:
-        params = {"host_event_ref": host_event_ref} if host_event_ref is not None else None
-        response = await self._call("GET", "/campaigns", params=params)
-        return _parse(CampaignListResponse, response)
+    async def list_campaigns(self) -> CampaignListResponse:
+        return _parse(CampaignListResponse, await self._call("GET", "/campaigns"))
 
     async def create_campaign(self, body: CampaignCreateRequest) -> CampaignResponse:
         response = await self._call("POST", "/campaigns", body=_encode(body))
@@ -189,12 +187,9 @@ class ApiClient:
 
     # --- Proposals (§20.3) --------------------------------------------------------------------
 
-    async def list_proposals(
-        self, campaign_id: Id, *, status: ProposalStatus | None = None
-    ) -> ProposalListResponse:
-        params = {"status": status.value} if status is not None else None
+    async def list_proposals(self, campaign_id: Id) -> ProposalListResponse:
         path = f"/campaigns/{_segment(campaign_id)}/proposals"
-        return _parse(ProposalListResponse, await self._call("GET", path, params=params))
+        return _parse(ProposalListResponse, await self._call("GET", path))
 
     async def accept_proposal(
         self, proposal_id: Id, body: ProposalAcceptRequest
@@ -233,7 +228,6 @@ class ApiClient:
         path: str,
         *,
         body: bytes | None = None,
-        params: dict[str, str] | None = None,
         signed: bool = False,
     ) -> httpx.Response:
         headers: dict[str, str] = {}
@@ -245,9 +239,7 @@ class ApiClient:
             # The signature is of the exact bytes that are sent, as the host makes it (§8).
             headers[SIGNATURE_HEADER] = sign(self._webhook_secret, body or b"", self._now())
         try:
-            response = await self._http.request(
-                method, path, content=body, params=params, headers=headers
-            )
+            response = await self._http.request(method, path, content=body, headers=headers)
         except httpx.HTTPError as exc:
             # The message of the exception is not logged or shown: only its type.
             log.warning(

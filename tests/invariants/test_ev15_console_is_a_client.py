@@ -59,7 +59,6 @@ from promotor.schemas.enums import (
     ConnectionChannel,
     EventChangeType,
     OAuthChannel,
-    ProposalStatus,
 )
 
 SRC = Path(promotor.__file__).parent
@@ -300,9 +299,8 @@ async def test_each_api_client_method_sends_the_call_of_the_table(
     assert campaign.host_event_ref == REF and campaign.created_by == TESTER
 
     assert [c.id for c in (await api.list_campaigns()).campaigns] == [campaign.id]
-    checker.check("list_campaigns")
-    assert (await api.list_campaigns(host_event_ref="evt-other")).campaigns == []
-    assert checker.check("list_campaigns").url.params["host_event_ref"] == "evt-other"
+    # No page has a filter, so the call has no query.
+    assert not checker.check("list_campaigns").url.query
 
     assert (await api.get_campaign(campaign.id)).id == campaign.id
     checker.check("get_campaign", campaign_id=campaign.id)
@@ -373,15 +371,11 @@ async def test_each_api_client_method_sends_the_call_of_the_table(
     accepted_one = await propose_new_post(rt, campaign.model_dump(mode="json"), slot)
     rejected_one = await propose_new_post(rt, campaign.model_dump(mode="json"), slot, "Another")
     proposals = (await api.list_proposals(campaign.id)).proposals
-    checker.check("list_proposals", campaign_id=campaign.id)
+    assert not checker.check("list_proposals", campaign_id=campaign.id).url.query
     assert {str(proposal.id) for proposal in proposals} == {
         accepted_one["id"],
         rejected_one["id"],
     }
-    assert (await api.list_proposals(campaign.id, status=ProposalStatus.ACCEPTED)).proposals == []
-    assert checker.check("list_proposals", campaign_id=campaign.id).url.params["status"] == (
-        "accepted"
-    )
     shown = next(proposal for proposal in proposals if str(proposal.id) == accepted_one["id"])
     accepted = await api.accept_proposal(
         shown.id, ProposalAcceptRequest(content_hash=shown.proposed_content_hash)
