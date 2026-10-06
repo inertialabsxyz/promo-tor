@@ -12,8 +12,8 @@ The specification is `docs/promo-tor-requirements.md` ("requirements") and
 `docs/promo-tor-architecture.md` ("architecture"). Read requirements **D2, D9, D11, FR-6, FR-7,
 FR-15, FR-17, FR-18, FR-20, FR-22, NFR-9** and **EV-9, EV-12, EV-13, EV-15**, and architecture
 **§7, §8, §13, §14.4, §19 items 56 and 59** and all of **§20** before writing code, then
-`CLAUDE.md` and `.claude/rules/`. This phase builds the pages on which staff connect the
-channels, review the campaign agent's proposals, and send the notifications that the ticket
+`CLAUDE.md` and `.claude/rules/`. This phase builds the pages on which a tester connects the
+channels, reviews the campaign agent's proposals, and sends the notifications that the ticket
 system will send later. It builds no campaign page. The console is a test and operator tool, not the screen of the centre's staff (requirements
 D11): build every function, and keep the pages plain.
 
@@ -56,7 +56,7 @@ D11): build every function, and keep the pages plain.
      api and is never shown again, also not in the form after an error (EV-9);
    - connect X or Instagram: call `oauth/start` and send the browser to the
      `authorization_url`. The platform sends the browser to the api's callback, not to the
-     console (architecture §19 item 59). Tell staff on the page to come back and load the
+     console (architecture §19 item 59). Tell the tester on the page to come back and load the
      connections page again;
    - disconnect a channel.
 2. `console/pages/proposals.py` and templates in `console/templates/proposals/` — the
@@ -71,7 +71,7 @@ D11): build every function, and keep the pages plain.
      approved (EV-13).
 3. `console/pages/standin.py` and templates in `console/templates/standin/` — the two forms of
    architecture §20.4:
-   - event change: `updated` (the form shows the current event fields for staff to change, and
+   - event change: `updated` (the form shows the current event fields for the tester to change, and
      sends the complete event with the same `host_event_ref`), `cancelled`, `sold_out`. Each
      submission has a new `delivery_id`;
    - sales snapshot: tickets sold and capacity. The console sets `as_of`.

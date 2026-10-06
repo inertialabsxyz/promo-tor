@@ -57,7 +57,7 @@ and brings the documents up to date. It adds no page and no feature.
    and do not deploy**: the owner does the first release.
 5. `docs/deployment.md` — add the console: its variables, how to make a tester's access code
    and the session key, how to get the API key and the inbound webhook secret for it
-   (`docs/deployment.md` §7), and the Fly commands for the second app. Say that the tester
+   (`docs/deployment.md` §7), and the Fly commands for the second app. Say that the
    console is a test and operator tool, that its Fly app is for the test period only, and how
    the operator runs it on a local machine after that (requirements D11, §10 item 12).
 6. `docs/requirements-trace.md` — add the rows for FR-20, FR-21, FR-22, NFR-9, EV-15 and
