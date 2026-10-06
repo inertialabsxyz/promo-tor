@@ -320,7 +320,7 @@ The console adds no path to a channel: all that it does goes through the API, so
 
 **Phase B — Standalone.**
 
-1. Test console (B.1): promo-tor's own console with a tester login and manual event entry, for one organisation (D11; FR-20, FR-21, FR-22; NFR-9; EV-15, EV-16). Depends on Phase A.
+1. Test console (B.1): promo-tor's own console with a tester login and manual event entry, for one organisation (D11; FR-20, FR-21, FR-22; NFR-9; EV-15, EV-16). Depends on Phase A. Built.
 
 Later in Phase B, not yet planned: multi-organisation onboarding, and Meta app review for third-party accounts.
 
