@@ -329,7 +329,8 @@ async def edit_item(request: Request, campaign_id: uuid.UUID, item_id: uuid.UUID
         if EDIT_JSON_FIELD in typed:
             try:
                 content[EDIT_JSON_FIELD] = json.loads(typed[EDIT_JSON_FIELD])
-            except ValueError:
+            except (ValueError, RecursionError):
+                # `RecursionError`: JSON with too many levels.
                 raise _refusal(EDIT_JSON_FIELD, "This is not valid JSON") from None
         await api(request).edit_content(item_id, EditContentRequest(content=content))
     except ValidationError as exc:
