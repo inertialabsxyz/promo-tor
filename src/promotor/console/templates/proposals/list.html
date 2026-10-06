@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form, status_label with context %}
+{% block title %}Proposals{% endblock %}
+{% block styles %}
+<style>
+  .proposal pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.3rem 0; }
+  .proposal.closed { opacity: 0.85; }
+</style>
+{% endblock %}
+{% block content %}
+<h2>Proposals</h2>
+<p class="hint">The campaign agent only proposes. Accepting a proposal approves exactly the content
+  shown here.</p>
+
+{% for proposal in proposals %}
+<section class="card proposal{% if proposal.status.value != 'open' %} closed{% endif %}" id="proposal-{{ proposal.id }}">
+  <div class="card-head">
+    <h3>{{ proposal.kind.value | replace("_", " ") }}</h3>
+    {{ status_label(proposal.status.value) }}
+    {% if proposal.platform %}<span class="meta">{{ proposal.platform.value }}</span>{% endif %}
+    <span class="meta">created {{ proposal.created_at.isoformat() }}</span>
+  </div>
+
+  <dl class="facts">
+    <dt>rationale</dt><dd>{{ proposal.rationale }}</dd>
+    {% if proposal.proposed_content is not none %}
+    <dt>proposed content</dt><dd><pre>{{ proposal.proposed_content | tojson(indent=2) }}</pre></dd>
+    {% endif %}
+    {% if proposal.proposed_scheduled_at %}
+    <dt>proposed slot</dt><dd>{{ proposal.proposed_scheduled_at.isoformat() }}</dd>
+    {% endif %}
+    {% if proposal.target_item_id %}
+    <dt>item</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.target_item_id) }}">{{ proposal.target_item_id }}</a></dd>
+    {% endif %}
+    {% if proposal.replaces_item_id %}
+    <dt>replaces</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.replaces_item_id) }}">{{ proposal.replaces_item_id }}</a></dd>
+    {% endif %}
+    <dt>evidence</dt><dd><pre>{{ proposal.evidence | tojson(indent=2) }}</pre></dd>
+    {% if proposal.proposed_content_hash %}
+    <dt>content hash</dt><dd><code>{{ proposal.proposed_content_hash }}</code></dd>
+    {% endif %}
+    {% if proposal.decided_by %}
+    <dt>decided by</dt><dd>{{ proposal.decided_by }}{% if proposal.decided_at %} at {{ proposal.decided_at.isoformat() }}{% endif %}</dd>
+    {% endif %}
+    {% if proposal.reject_reason %}<dt>reason</dt><dd>{{ proposal.reject_reason }}</dd>{% endif %}
+    {% if proposal.expire_reason %}<dt>expired because</dt><dd><code>{{ proposal.expire_reason }}</code></dd>{% endif %}
+  </dl>
+
+  {% if proposal.status.value == "open" %}
+  <div class="actions">
+    {% call form(urls.proposal_accept(proposal.campaign_id, proposal.id)) %}
+      {#- The hash as this page shows it. The console sends this value, not a new read (EV-12). -#}
+      {% if proposal.proposed_content_hash %}
+      <input type="hidden" name="proposed_content_hash" value="{{ proposal.proposed_content_hash }}" />
+      {% endif %}
+      <button type="submit" class="primary">Accept</button>
+    {% endcall %}
+    {% call form(urls.proposal_reject(proposal.campaign_id, proposal.id)) %}
+      <input type="text" name="reason" maxlength="2000" placeholder="reason (optional)" />
+      <button type="submit">Reject</button>
+    {% endcall %}
+  </div>
+  {% endif %}
+</section>
+{% else %}
+<p class="empty">This campaign has no proposals.</p>
+{% endfor %}
+{% endblock %}
