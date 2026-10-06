@@ -16,6 +16,7 @@ from promotor.console import pages, urls
 from promotor.console.app import create_app
 from promotor.console.auth import SESSION_COOKIE, AuthConfigError
 from promotor.console.client import ApiError
+from promotor.console.settings import ConsoleSettings
 from promotor.schemas import SalesSnapshotRequest
 from tests.console.conftest import (
     OTHER_TESTER,
@@ -257,6 +258,33 @@ async def test_the_error_part_shows_the_details_and_marks_a_502_as_try_again(
     upstream = await console.get("/test/shown", params={"status": 502, "code": "promokit_error"})
     assert "Try again." in upstream.text
     assert "<code>promokit_error</code>" in upstream.text
+
+
+async def test_an_api_that_does_not_answer_is_shown_as_try_again(
+    console_settings: ConsoleSettings,
+    console_client: Callable[..., httpx.AsyncClient],
+    sign_in: Callable[..., Any],
+    console_logs: io.StringIO,
+) -> None:
+    # Regression: an api that was not reachable was shown as "The request was refused.", as if
+    # the tester had done something incorrect.
+    def no_answer(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("no-route-to-the-api")
+
+    app = create_app(
+        console_settings, transport=httpx.MockTransport(no_answer), log_stream=console_logs
+    )
+    client = console_client(app)
+    assert (await sign_in(client)).status_code == 303
+    page = await client.get(urls.CAMPAIGNS)
+    assert page.status_code == 502
+    assert "The service did not answer. Try again." in page.text
+    assert "The request was refused." not in page.text
+    assert 'data-error-code="api_unreachable"' in page.text
+    # The page and the log have the type of the failure only, not its message.
+    assert "no-route-to-the-api" not in page.text + console_logs.getvalue()
+    assert ApiError(503, "api_unreachable").try_again
+    assert not ApiError(409, "invalid_state").try_again
 
 
 async def test_form_values_that_a_request_model_refuses_are_a_400_page_without_the_values(

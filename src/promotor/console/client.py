@@ -72,9 +72,9 @@ class ApiError(Exception):
 
     @property
     def try_again(self) -> bool:
-        """True for a `502`: promo-kit or a platform did not answer, so the same action can
-        succeed later (architecture §20.3, "Errors")."""
-        return self.status == 502
+        """True for a `502` and a `503`: promo-kit, a platform or the api itself did not answer,
+        so the same action can succeed later (architecture §20.3, "Errors")."""
+        return self.status in (502, 503)
 
 
 @dataclass(frozen=True)
