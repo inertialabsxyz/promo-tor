@@ -5,13 +5,14 @@ import json
 import re
 from collections.abc import Callable
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
 
 from promotor.config import Settings
-from promotor.console import urls
+from promotor.console import pages, urls
 from promotor.console.auth import FORM_TOKEN_FIELD
 from promotor.console.pages.campaigns import EVENT_FIELDS
 from promotor.runtime import Runtime
@@ -429,6 +430,15 @@ async def test_an_edit_that_the_api_refuses_is_shown_with_its_code(
     assert _sent(api_calls, "PUT", "/content") == []
     # The form keeps what was typed.
     assert 'value="A title that the tester typed"' in invalid.text and "{not json" in invalid.text
+    # JSON with too many levels is refused in the same way.
+    deep = await submit(
+        urls.item(campaign["id"], landing["id"]),
+        urls.item_content(campaign["id"], landing["id"]),
+        {"json_ld": "[" * 100_000},
+    )
+    assert deep.status_code == 400
+    assert "<code>json_ld</code>: This is not valid JSON" in deep.text
+    assert _sent(api_calls, "PUT", "/content") == []
 
     # A published item cannot be changed: a `409` with the api's code and details.
     await approve(client, org, post)
@@ -798,3 +808,24 @@ async def test_the_kill_switch_cancels_each_pending_item_of_the_event(
     # Nothing that was pending is sent after it (EV-5).
     await tick(rt)
     assert len(fake_channel(rt).calls) == 1
+
+
+def test_a_published_address_that_is_not_a_web_address_is_not_a_link() -> None:
+    template = pages.environment.from_string(
+        '{% from "campaigns/_item.html" import item_state with context %}{{ item_state(item) }}'
+    )
+
+    def shown(url: str) -> str:
+        item = SimpleNamespace(
+            status="published", asset_status="ok", kind="email", scheduled_at=None,
+            slot_source="none", approval=None, paused_from=None, published_at=None,
+            published_url=url, published_ref="ref-1", version_no=None, content_hash=None,
+            origin="kit", failure_code=None,
+        )  # fmt: skip
+        return template.render(item=item, when=lambda value: "")
+
+    assert '<a class="published-link" href="https://x.test/post-1"' in shown(
+        "https://x.test/post-1"
+    )
+    unsafe = shown("javascript:alert(1)")
+    assert "href" not in unsafe and "<code>javascript:alert(1)</code>" in unsafe

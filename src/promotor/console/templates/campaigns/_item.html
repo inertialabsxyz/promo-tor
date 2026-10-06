@@ -77,7 +77,8 @@
   <dt>published</dt>
   <dd>
     {{ when(item.published_at) }}
-    {% if item.published_url %}<a class="published-link" href="{{ item.published_url }}" rel="noreferrer">{{ item.published_url }}</a>{% elif item.published_ref %}<code>{{ item.published_ref }}</code>{% endif %}
+    {#- Only a web address is a link: a different scheme in an `href` can run a script. -#}
+    {% if item.published_url and item.published_url.startswith(("https://", "http://")) %}<a class="published-link" href="{{ item.published_url }}" rel="noreferrer">{{ item.published_url }}</a>{% elif item.published_url or item.published_ref %}<code>{{ item.published_url or item.published_ref }}</code>{% endif %}
   </dd>
   {% endif %}
   {% if item.version_no %}
