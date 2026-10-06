@@ -57,7 +57,7 @@ Approval is not the end of a campaign's life. Sales can lag, a post can underper
 
 ### Out of scope (v1)
 
-- User accounts and a production login for the console. The tester login (FR-21) is for the test period only (later in Phase B — see §13).
+- User accounts and a production login for the console (later in Phase B — see §13). The tester login (FR-21) is for the test period only.
 - Multi-tenant self-service onboarding and billing.
 - Paid promotion / ad campaigns.
 - Analytics dashboards and reporting beyond publish status, platform post links, and the aggregate metrics the campaign agent uses.
@@ -181,7 +181,7 @@ Proposals never target already-published items. The number of open proposals per
 - see the campaign agent's proposals, and accept or reject each one.
 Each of these is a call to the public API (NFR-9). The console adds no action that the API does not have.
 
-**FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). This login is for the test period only (D11).
+**FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. A tester can sign out. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). This login is for the test period only (D11).
 
 **FR-22 — Host stand-in.** Until the ticket system is connected, the console has a form that sends an event change (updated, cancelled, sold out) and a form that sends a sales snapshot. The console signs these calls as the host does and sends them to the same public webhooks (FR-6, FR-15). The forms are removed when the ticket system sends these notifications.
 
