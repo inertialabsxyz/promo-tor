@@ -20,6 +20,7 @@ from promotor.console import pages, urls
 from promotor.console.app import PAGE_ROUTERS, create_app
 from promotor.console.auth import SESSION_COOKIE, AuthConfigError
 from promotor.console.client import ApiError
+from promotor.schemas import SalesSnapshotRequest
 from tests.console.conftest import (
     OTHER_TESTER,
     OTHER_TESTER_CODE,
@@ -247,6 +248,19 @@ def _add_test_pages(app: FastAPI) -> None:
     async def number(number: int) -> Response:
         return Response(str(number))
 
+    @app.post("/test/model")
+    async def model(request: Request) -> Response:
+        # A page that makes a request model from the form and does not handle its error.
+        form = await request.form()
+        SalesSnapshotRequest.model_validate(
+            {
+                "tickets_sold": form.get("tickets_sold"),
+                "capacity": form.get("capacity"),
+                "as_of": pages.now(request),
+            }
+        )
+        return Response("made")
+
     @app.get("/test/now")
     async def now(request: Request) -> Response:
         return Response(pages.now(request).isoformat())
@@ -281,6 +295,27 @@ async def test_the_error_part_shows_the_details_and_marks_a_502_as_try_again(
     upstream = await console.get("/test/shown", params={"status": 502, "code": "promokit_error"})
     assert "Try again." in upstream.text
     assert "<code>promokit_error</code>" in upstream.text
+
+
+async def test_form_values_that_a_request_model_refuses_are_a_400_page_without_the_values(
+    console: httpx.AsyncClient,
+    form_token: Callable[[httpx.AsyncClient], str],
+    api_calls: ApiCalls,
+) -> None:
+    token = form_token(console)
+    good = await console.post(
+        "/test/model", data={"form_token": token, "tickets_sold": "1", "capacity": "2"}
+    )
+    assert good.status_code == 200
+    response = await console.post(
+        "/test/model",
+        data={"form_token": token, "tickets_sold": "typed-by-staff-123", "capacity": "2"},
+    )
+    assert response.status_code == 400
+    assert 'data-error-code="validation_error"' in response.text
+    assert "<code>tickets_sold</code>: " in response.text
+    assert "typed-by-staff-123" not in response.text
+    assert len(api_calls) == 0
 
 
 async def test_a_page_of_a_campaign_has_the_links_to_its_other_pages(

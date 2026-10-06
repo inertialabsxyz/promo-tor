@@ -18,6 +18,7 @@ from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from promotor.console import urls
@@ -261,3 +262,14 @@ def _install_error_handlers(app: FastAPI) -> None:
     async def invalid_request(request: Request, exc: RequestValidationError) -> Response:
         # The details of the validation are not shown: they can repeat what was sent.
         return _error_page(request, 400)
+
+    @app.exception_handler(ValidationError)
+    async def invalid_form(request: Request, exc: ValidationError) -> Response:
+        """A page made a request model of `schemas/` from form values that the model refuses,
+        and did not handle the error itself. The page shows the location and the message of each
+        error, as the api does (architecture §7), and never the value that was typed."""
+        details = [
+            {"loc": list(error["loc"]), "msg": error["msg"], "type": error["type"]}
+            for error in exc.errors(include_url=False, include_input=False, include_context=False)
+        ]
+        return _error_page(request, 400, ApiError(400, "validation_error", details))
