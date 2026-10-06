@@ -22,7 +22,7 @@ Where another section names the console, it says so.
 
 promo-tor is one Python codebase run as two processes from the same image:
 
-- **api** — a FastAPI app. Every action the host's UI performs is a call to it (D3).
+- **api** — a FastAPI app. Every action a client performs is a call to it (D3).
 - **worker** — a loop that, on each tick, runs the periodic tasks: publish due items, deliver
   host webhooks, expire landing pages, refresh tokens, collect metrics, run the campaign agent.
 
@@ -68,7 +68,7 @@ staff browser ──pages + forms──▶ console ──API + signed webhooks�
 | Logging / metrics | `structlog`, `prometheus-client` | NFR-5 |
 | Quality gate | `ruff`, `mypy --strict`, `pytest` + `pytest-asyncio`, via `make check` | `.claude/rules/testing.md` |
 | Local / test database | Postgres in Docker Compose | the test suite runs offline against it; the same Compose file also runs the migration step, the api and the worker (§18) |
-| Console (B.1) | A second FastAPI app that serves Jinja2 pages; a session cookie signed with HMAC (standard library); `httpx` to call the api | D11; §20. No JavaScript build step |
+| Console (B.1) | A second FastAPI app that serves Jinja2 pages, with the design tokens of the promo-kit console; a session cookie signed with HMAC (standard library); `httpx` to call the api; `python-multipart` to read the forms (a new dependency) | D11; §20. No JavaScript build step |
 | Packaging | Docker (one image; two commands, and a third for the console) | NFR-7 |
 
 ---
@@ -311,8 +311,8 @@ they record who decided. A signed host webhook carries the API key **and** the s
 The OAuth callback carries neither: the platform's redirect is tied to the organisation by `state`.
 `GET /healthz` and `GET /metrics` are served at the root, outside `/v1`, without auth. So is the
 OpenAPI document, `GET /openapi.json`: it describes the contract and holds no data. The
-interactive documentation pages that FastAPI can serve (`/docs`, `/redoc`) are not served: a user
-interface is out of scope for Phase A (requirements §3).
+interactive documentation pages that FastAPI can serve (`/docs`, `/redoc`) are not served: the
+api has no user interface (§19 item 49).
 
 The console (B.1, §20) is not a part of this API. Its own process serves its pages on its own
 address, and it calls the paths below as any client does. B.1 adds no path to this table.
@@ -937,7 +937,8 @@ These go beyond what the requirements state. Each is built as described unless c
     count as a change: the local time staff approved is different.
 13. **The API serves the poster image for review** (`GET /blobs/{sha256}`), so staff can see
     what they approve before A.3 hosts anything publicly. It is authenticated like every other
-    call, so the host's UI fetches it server-side or with its key, not from a public URL.
+    call, so a client fetches it server-side with its key, not from a public URL (the console:
+    item 58).
 14. **A sold-out event takes no new direct approvals.** Drafts and items sent back for
     re-approval stay unapproved; the sold-out replacement is approved by accepting its proposal.
     A sold-out event never returns to `active`, so this is final for the event.
@@ -1100,8 +1101,8 @@ These go beyond what the requirements state. Each is built as described unless c
 54. **The console is a package in this repository and a command of the same image** (§20.1),
     not a separate repository. Its separation from the api is the import rule of §3.2 and its
     own process, which EV-15 checks.
-55. **On Fly the console is a second app** (§18), with its own `fly` configuration file. The
-    public ports of one Fly app go to one service, and that service is the api.
+55. **On Fly the console is a second app** (§18), with its own `fly` configuration file. One
+    Fly app has one public host name, and the HTTPS port of the `promo-tor` app goes to the api.
 56. **The console holds the organisation's inbound webhook secret** (§20.4), because it signs
     the host stand-in forms of FR-22. The secret is removed from the console with those forms.
 57. **The console does not receive the outbound webhooks** (§20.3). It reads the API again on
@@ -1114,6 +1115,11 @@ These go beyond what the requirements state. Each is built as described unless c
 60. **The webhook signature function moves to `signing.py`** (§20.1). `auth.py` imports the
     database models, so the console cannot import it. `auth.py` uses the moved function; the
     signature format (§8) does not change.
+61. **The console makes the `host_event_ref`** of an event that staff type in (§20.3). The API
+    requires one, and there is no host to supply it. When the ticket system connects, its
+    campaigns carry its own references.
+62. **The console has its own log configuration** (§20.1). `observability.py` imports `config`
+    and the database library, so the console cannot import it.
 
 ---
 
@@ -1134,6 +1140,7 @@ These go beyond what the requirements state. Each is built as described unless c
   contract fails its type-check. It imports nothing else from the api (§3.2).
 - `signing.py` holds `sign` (§8), moved from `auth.py` so that the console can sign without a
   database import.
+- The console configures its own logs (§19 item 62). It does not import `observability.py`.
 
 ### 20.2 Login (FR-21)
 
@@ -1142,6 +1149,7 @@ These go beyond what the requirements state. Each is built as described unless c
 - The session cookie holds the name, an expiry time and an HMAC of the two, made with
   `session_secret` and that tester's code. Thus a tester who is removed, or whose code changes,
   loses access immediately. The cookie is `HttpOnly`, `Secure` and `SameSite=Lax`.
+- `POST /logout` removes the cookie and sends the browser to the login page.
 - Each route except `GET /login`, `POST /login`, `GET /healthz` and `/static/*` needs a valid
   session. A page request without one is sent to the login page; a form post without one is a `401`.
 - Each form carries a token derived from the session. A `POST` without a valid token is a `403`.
@@ -1158,7 +1166,6 @@ These go beyond what the requirements state. Each is built as described unless c
 | Campaign list | `GET /campaigns` |
 | New campaign: a form with the event fields and an optional `email_list_id` | `POST /campaigns` |
 | One campaign: each item with its content, poster, status, slot, published link and failure code | `GET /campaigns/{id}`, `GET /blobs/{sha256}` |
-| Versions of an item | `GET /items/{id}/versions` |
 | Edit an item; regenerate an asset | `PUT /items/{id}/content`; `POST /campaigns/{id}/assets/{asset}/regenerate` |
 | Approve an item | `POST /items/{id}/approve` |
 | Set a slot, publish now | `PUT /items/{id}/schedule` |
@@ -1168,12 +1175,16 @@ These go beyond what the requirements state. Each is built as described unless c
 | Proposals: list, accept, reject | `GET /campaigns/{id}/proposals`, `POST /proposals/{id}/accept`, `/reject` |
 
 - **Manual event entry.** The form has promo-kit's event fields (§7). The console makes the
-  `host_event_ref` from the title and a short random part; staff do not type it. `eventDate` is
+  `host_event_ref` from the title and a short random part, with only the characters that §7
+  permits; staff do not type it (§19 item 61). `eventDate` is
   typed as a local date and time with a time zone, and sent with its UTC offset.
 - **Approval.** The approve form carries the `content_hash` and the `facts_version` of the item
   as the page showed them, and the console sends exactly those values. It never reads the item
   again to fill them in: that would approve content that the member of staff did not see (D2).
   A `409` is shown as "the content changed, look again", with the current content.
+- **Accepting a proposal.** The same rule applies: the accept form carries the
+  `proposed_content_hash` as the page showed it, and the console sends that value as
+  `content_hash` (EV-12).
 - **Errors.** The console shows the api's error code and its details. A `502` (promo-kit) is
   shown as "try again". The console never shows a secret, and the api never sends one (EV-9).
 - **Connecting X or Instagram.** The console calls `oauth/start` and sends the browser to the
@@ -1188,12 +1199,15 @@ FR-20 names the kill switch for an event only.
 
 Two forms, for the time before the ticket system is connected:
 
-- **Event change** — `updated` (with the changed event fields), `cancelled` or `sold_out` →
-  `POST /events/{host_event_ref}/changes`, with a new `delivery_id` for each submission.
-- **Sales snapshot** — tickets sold and capacity → `POST /events/{host_event_ref}/sales`.
+- **Event change** — `updated`, `cancelled` or `sold_out` →
+  `POST /events/{host_event_ref}/changes`, with a new `delivery_id` for each submission. An
+  `updated` change carries the complete event, with the same `host_event_ref`, as §8.1 requires;
+  the form shows the current event fields for staff to change.
+- **Sales snapshot** — tickets sold and capacity → `POST /events/{host_event_ref}/sales`. The
+  console sets `as_of` to the current time.
 
-The console signs the body with `ConsoleSettings.inbound_webhook_secret` (§8) and sends the API
-key with it, exactly as the host will. The api cannot tell the console from the host. These
+The console signs the exact bytes of the body with `ConsoleSettings.inbound_webhook_secret` (§8)
+and sends the API key with it, exactly as the host will. The api cannot tell the console from the host. These
 forms and the secret are removed when the ticket system sends these notifications.
 
 ### 20.5 What the console must not do
@@ -1207,7 +1221,8 @@ forms and the secret are removed when the ticket system sends these notification
 
 ### 20.6 Tests
 
-`tests/console/` drives the console app with `httpx`. Its client is given an
+`tests/console/` drives the console app with `httpx`. B.1 adds this directory to `make test`,
+and thus to `make check`; the `Makefile` does not run it today. Its client is given an
 `httpx.ASGITransport` to the real api app in the same process, with the fakes of §17, so the
 tests prove the two apps together and nothing listens on a port.
 
