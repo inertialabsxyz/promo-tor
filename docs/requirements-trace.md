@@ -50,7 +50,7 @@ FR-19), each non-functional requirement (NFR-1 to NFR-8) and each invariant (EV-
 | NFR-4 | Data minimisation | `db/models.py` (no recipient column), `schemas/` (strict request models) | `invariants/test_ev10_no_recipient_pii.py`; `invariants/test_ev10_email.py`; `invariants/test_ev10_metrics.py` |
 | NFR-5 | Observability | `observability.py`, `api/routes/health.py` (`GET /metrics`), `worker.py` (`start_metrics_server`) | `unit/test_observability.py::test_metrics_cover_what_nfr5_names`; `integration/test_publish_pipeline.py::test_publish_latency_is_measured_against_the_scheduled_time`; `unit/test_worker.py` |
 | NFR-6 | Configurable | `config.py`, `channels/registry.py` | `unit/test_config.py`; `unit/test_channels.py`; `integration/test_campaigns_api.py::test_only_enabled_channels_get_items` |
-| NFR-7 | Portability | `Dockerfile`, `docker-compose.yml`, `Makefile` | `unit/test_packaging.py`; a local `docker compose up` run in Phase A.8 (see `deployment.md` §8) |
+| NFR-7 | Portability | `Dockerfile`, `docker-compose.yml`, `fly.toml`, `Makefile` | `unit/test_packaging.py` (the image, the Compose file and `fly.toml`); a local `docker compose up` run in Phase A.8 (see `deployment.md` §8) |
 | NFR-8 | Bounded agent | `agent/runner.py` (turn, token and time limits), `agent/tools.py` (the allow-list), `worker.py` (background task) | `invariants/test_ev14_agent_failure_isolated.py`; `invariants/test_ev11_agent_only_proposes.py::test_the_tool_surface_is_the_allow_list` |
 
 ## Invariants

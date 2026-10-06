@@ -856,6 +856,10 @@ release step against `database_url_direct`. One worker instance is enough at thi
 `SKIP LOCKED` keeps a second one safe. Neon's compute may be suspended when idle, so the first
 query after a pause can be slow: connections are opened with a retry.
 
+The worker is a continuous process, so the host must keep it in operation between requests. The
+production host is Fly.io: `fly.toml` runs the api and the worker as two process groups of the
+one image, and the migration step as the release command (`deployment.md` §9).
+
 `docker-compose.yml` is the same arrangement for a local run: Postgres, a `migrate` service that
 runs the release step and exits, then `api` and `worker`. Without `PROMOTOR_ENABLED_CHANNELS` it
 routes every item to the fake channel. `deployment.md` gives the environment variables, the Neon

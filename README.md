@@ -44,7 +44,7 @@ Phase B (a standalone UI and login, self-service onboarding) is not started.
 | [`docs/promo-tor-requirements.md`](docs/promo-tor-requirements.md) | What and why. Open decisions in §10, delivery plan in §13. |
 | [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md) | Stack, data model, API contract. |
 | [`docs/requirements-trace.md`](docs/requirements-trace.md) | Each requirement, its module and its test. |
-| [`docs/deployment.md`](docs/deployment.md) | Environment variables, database, encryption key, channel setup. |
+| [`docs/deployment.md`](docs/deployment.md) | Environment variables, database, encryption key, channel setup, the Fly.io host. |
 | [`prompts/`](prompts/README.md) | The phased build briefs. |
 
 ## Running it locally
