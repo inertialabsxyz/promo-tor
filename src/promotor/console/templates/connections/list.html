@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form, status_label with context %}
+{% block title %}Connections{% endblock %}
+{% block styles %}
+<style>
+  .channel dl.facts { margin-bottom: 0.6rem; }
+  .guide { margin-top: 0.6rem; }
+</style>
+{% endblock %}
+{% block content %}
+<h2>Connections</h2>
+<p class="hint">The channels that this organisation publishes to. A key or a token is never shown
+  again after it is sent.</p>
+
+<div class="grid">
+  {% for channel in channels %}
+  {% set connection = connections.get(channel) %}
+  <section class="card channel" id="channel-{{ channel }}">
+    <div class="card-head">
+      <h3>{{ channel }}</h3>
+      {% if connection %}{{ status_label(connection.status.value) }}{% else %}{{ status_label("not connected") }}{% endif %}
+    </div>
+
+    {% if connection %}
+    <dl class="facts">
+      {% if connection.account_ref %}<dt>account</dt><dd>{{ connection.account_ref }}</dd>{% endif %}
+      {% if connection.scopes %}<dt>scopes</dt><dd>{{ connection.scopes | join(", ") }}</dd>{% endif %}
+      {% for key, value in connection.settings.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}
+      {% if connection.expires_at %}<dt>expires</dt><dd>{{ connection.expires_at.isoformat() }}</dd>{% endif %}
+      <dt>updated</dt><dd>{{ connection.updated_at.isoformat() }}</dd>
+    </dl>
+    {% endif %}
+
+    {% if channel == "email" %}
+    {% call form(urls.CONNECTION_EMAIL) %}
+      <label class="field">Resend API key
+        {#- No value attribute: the key is never put back in the form, also not after an error. -#}
+        <input type="password" name="api_key" autocomplete="off" required />
+      </label>
+      <label class="field">from-address
+        <input type="text" name="from_address" value="{{ from_address }}" autocomplete="off" required />
+        <span class="hint">The organisation's own sending address, for example <code>The Centre &lt;news@centre.test&gt;</code>.</span>
+      </label>
+      <button type="submit" class="primary">{{ "Replace the connection" if connection else "Connect email" }}</button>
+    {% endcall %}
+    {% else %}
+    {% call form(urls.connection_oauth_start(channel)) %}
+      <button type="submit" class="primary">{{ "Connect again" if connection else "Connect " ~ channel }}</button>
+    {% endcall %}
+    <p class="hint guide">The button sends the browser to the platform. After the consent, the
+      platform sends it to the api, not to the console. Come back here and load this page again to
+      see the new status.</p>
+    {% endif %}
+
+    {% if connection %}
+    <div class="actions">
+      {% call form(urls.connection_disconnect(channel)) %}
+        <button type="submit">Disconnect {{ channel }}</button>
+      {% endcall %}
+    </div>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
