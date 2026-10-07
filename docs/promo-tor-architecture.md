@@ -1204,6 +1204,11 @@ console has every function that a full campaign needs, and plain pages are suffi
   as the page showed them, and the console sends exactly those values. It never reads the item
   again to fill them in: that would approve content that the tester did not see (D2).
   A `409` is shown as "the content changed, look again", with the current content.
+- **Landing preview.** The console composes the preview of a landing item itself: the poster
+  from its own poster route, then `body_html` in a frame that runs no script, in the order of
+  the published page (§12). It does not render the page template, and the api has no preview
+  call (EV-15). The page says that it is a preview of the structure, and, after the item is
+  published, it has a link to the published page.
 - **Accepting a proposal.** The same rule applies: the accept form carries the
   `proposed_content_hash` as the page showed it, and the console sends that value as
   `content_hash` (EV-12).
