@@ -5,14 +5,15 @@
 {% block styles %}
 <style>
   .new-campaign { max-width: 44rem; }
+  .progress { margin: 0.9rem 0 0; }
   .date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
 </style>
 {% endblock %}
 {% block content %}
 <h2>New campaign</h2>
 <section class="card new-campaign">
-  <p class="test-tool">Manual event entry. The console makes the reference of the event. promo-kit makes the kit: this can take a minute.</p>
-  {% call form(urls.CAMPAIGNS) %}
+  <p class="test-tool">Manual event entry. The console makes the reference of the event. promo-kit makes the kit: this can take up to two minutes.</p>
+  {% call form(urls.CAMPAIGNS, progress="The request is in progress. promo-kit is writing the kit and making the poster. This can take up to two minutes. Do not close this page.") %}
   <label class="field">title
     <input type="text" name="title" value="{{ values.title }}" maxlength="300" required />
   </label>

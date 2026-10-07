@@ -18,6 +18,9 @@
     <meta name="robots" content="noindex" />
     <title>{% block title %}Console{% endblock %} — promo-tor console</title>
     <link rel="stylesheet" href="{{ urls.STYLESHEET }}" />
+    {#- The only script of the console. It shows that a form waits for promo-kit (see the form
+        macro of `_parts.html`). Each page works without it. #}
+    <script src="{{ urls.STATIC }}/progress.js" defer></script>
     {% block styles %}{% endblock %}
   </head>
   <body>
