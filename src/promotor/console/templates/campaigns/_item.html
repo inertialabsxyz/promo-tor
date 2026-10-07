@@ -25,18 +25,16 @@
 {{ html_source(html) }}
 {%- endmacro %}
 
-{#- The text rules of the published page (the page template, version 1), for the text frame. -#}
-{% set landing_text_style = "<style>body{margin:0;font-family:system-ui,sans-serif;line-height:1.6;color:#1a1a1a;background:#fafafa}img{max-width:100%;height:auto}a{color:#0b57d0}</style>" %}
-
 {#- A landing page in the order of the published page: the poster, then the text. The console
     composes this preview: it does not render the page template (EV-15). The poster is not in
     the frame, because the frame has no origin and thus sends no session cookie: the poster
-    route would refuse it. -#}
-{% macro landing_preview(content) -%}
-<p class="hint preview-note">This is a preview of the structure: the poster, then the text. The published page is the exact result.</p>
+    route would refuse it. Only a web address is a link, as in the item state. -#}
+{% macro landing_preview(item) -%}
+{% set content = item.content %}
+<p class="hint preview-note">This is a preview of the structure: the poster, then the text. It does not have the styles of the published page. The published page is the exact result.{% if item.published_url and item.published_url.startswith(("https://", "http://")) %} <a class="published-page" href="{{ item.published_url }}" rel="noreferrer">Open the published page</a>{% endif %}</p>
 <div class="landing-preview">
   {% if content.poster_sha256 %}<img class="landing-preview-poster" src="{{ urls.poster(content.poster_sha256) }}" alt="{{ content.meta_title }}" />{% endif %}
-  <iframe class="rendered-html" sandbox srcdoc="{{ landing_text_style ~ content.body_html }}" title="The text of the landing page"></iframe>
+  <iframe class="rendered-html" sandbox srcdoc="{{ content.body_html }}" title="The text of the landing page"></iframe>
 </div>
 {{ html_source(content.body_html) }}
 {%- endmacro %}
@@ -64,7 +62,7 @@
     <dt>meta description</dt><dd>{{ content.meta_description }}</dd>
     <dt>template</dt><dd>{{ content.template_version }}</dd>
   </dl>
-  {{ landing_preview(content) }}
+  {{ landing_preview(item) }}
   <details>
     <summary class="key">JSON-LD</summary>
     <pre class="raw-source">{{ content.json_ld | tojson(indent=2) }}</pre>
