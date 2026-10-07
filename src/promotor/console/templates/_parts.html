@@ -9,14 +9,23 @@
         {% call form(urls.item_approve(campaign.id, item.id)) %}
           <input type="hidden" name="content_hash" value="{{ item.content_hash }}" />
           <button type="submit">Approve</button>
-        {% endcall %} -#}
-{% macro form(action, class="") -%}
+        {% endcall %}
+
+    A form that waits for promo-kit gives `progress`: the text that tells the tester about the
+    wait. The script of the console (`static/progress.js`) shows this text after the submit and
+    disables the submit button. Without the script the form works as each other form does.
+
+        {% call form(urls.CAMPAIGNS, progress="promo-kit is writing the kit.") %} -#}
+{% macro form(action, class="", progress="") -%}
 {%- if form_token is not defined or not form_token -%}
 {{ fail("the form macro has no form token: import it 'with context', on a page behind the session guard") }}
 {%- endif -%}
-<form method="post" action="{{ action }}"{% if class %} class="{{ class }}"{% endif %}>
+<form method="post" action="{{ action }}"{% if class %} class="{{ class }}"{% endif %}{% if progress %} data-progress{% endif %}>
   <input type="hidden" name="{{ form_token_field }}" value="{{ form_token }}" />
   {{ caller() }}
+  {%- if progress %}
+  <p class="notice progress" role="status" data-progress-text hidden>{{ progress }}</p>
+  {%- endif %}
 </form>
 {%- endmacro %}
 

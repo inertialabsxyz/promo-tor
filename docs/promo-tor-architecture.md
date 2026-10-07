@@ -1219,6 +1219,11 @@ console has every function that a full campaign needs, and plain pages are suffi
   `authorization_url`. The platform sends the browser back to the api's callback, not to the
   console (§19 item 59).
 - **Results.** The campaign page shows the current state on each load (§19 item 57).
+- **Waiting for promo-kit.** The new campaign form and each regenerate form wait for promo-kit
+  (§9). One static script, `console/static/progress.js`, shows a text about the wait after the
+  submit and disables the submit buttons of these forms, so that a second press sends no second
+  request. It is the only script of the console: it sends no request and reads no value, and
+  each form works without it.
 
 The console does not have the organisation kill switch (`POST /organisation/cancel-pending`):
 FR-20 names the kill switch for an event only.

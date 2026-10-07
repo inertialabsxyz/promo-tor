@@ -6,6 +6,7 @@
 <style>
   .regenerate { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
   .item h3 { margin: 0; }
+  .progress { margin: 0.9rem 0 0; }
 </style>
 {% endblock %}
 {% block content %}
@@ -41,7 +42,7 @@
       <p class="hint">promo-kit makes the asset again. Each item that changes needs a new approval.</p>
       <div class="regenerate">
         {% for asset in assets %}
-        {% call form(urls.asset_regenerate(campaign.id, asset.value)) %}
+        {% call form(urls.asset_regenerate(campaign.id, asset.value), progress="The request is in progress. promo-kit is making the " ~ asset.value ~ " asset again. This can take up to two minutes. Do not close this page.") %}
         <label class="field">{{ asset.value }} — hint (optional)
           <input type="text" name="tweak_hint" maxlength="500" />
         </label>
