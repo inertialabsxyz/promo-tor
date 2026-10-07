@@ -1,6 +1,7 @@
 """The campaign pages of the console against the real api app (architecture §20.3, §20.6):
 the list, the new campaign form, one campaign with its items, and each action on an item."""
 
+import html
 import json
 import re
 from collections.abc import Callable
@@ -237,6 +238,83 @@ async def test_the_campaign_page_shows_each_item_with_its_content_and_state(
     assert f'src="{urls.poster(sha256)}"' in _card(page, instagram)
     # The poster is not approved or published: it has no action.
     assert "<form" not in _card(page, poster)
+
+
+async def test_a_landing_item_is_shown_in_the_order_of_the_published_page(
+    console: httpx.AsyncClient, campaign: dict[str, Any]
+) -> None:
+    landing = find_item(campaign, "landing")
+    content = landing["content"]
+    body = html.escape(content["body_html"])
+    for path in (_campaign_path(campaign), urls.item(campaign["id"], landing["id"])):
+        page = (await console.get(path)).text
+        # The preview box holds the poster first, then the text in a frame that runs no script.
+        box = page[page.index('<div class="landing-preview">') :]
+        box = box[: box.index("</div>")]
+        poster = box.index(
+            f'<img class="landing-preview-poster" src="{urls.poster(content["poster_sha256"])}"'
+        )
+        frame = box.index('<iframe class="rendered-html" sandbox srcdoc="')
+        assert poster < frame < box.index(body)
+        # The poster is on the console page, where the session applies: it is not in the frame.
+        assert "/posters/" not in box[frame:]
+        # The tester is told how the preview and the published page differ.
+        note = page.index("This is a preview of the structure")
+        assert "The published page is the exact result." in page[note : page.index(box)]
+        # The source and the JSON-LD stay below the preview.
+        below = page[page.index(box) + len(box) :]
+        assert f'<pre class="raw-source">{body}</pre>' in below
+        assert "JSON-LD" in below and '"@type": "Event"' in below
+        # The approve form carries the hash and the facts version that the page showed (D2).
+        assert f'name="content_hash" value="{landing["content_hash"]}"' in page
+        assert f'name="facts_version" value="{landing["facts_version"]}"' in page
+
+
+def _landing_shown(**changes: Any) -> str:
+    template = pages.environment.from_string(
+        '{% from "campaigns/_item.html" import item_content with context %}{{ item_content(item) }}'
+    )
+    content = {
+        "meta_title": "Jazz", "meta_description": "An evening", "template_version": "v1",
+        "body_html": "<p>Come to the courtyard.</p>", "json_ld": {"@type": "Event"},
+        "poster_sha256": None,
+    }  # fmt: skip
+    item = {"kind": "landing", "content_hash": "a" * 64, "published_url": None}
+    content.update({name: changes.pop(name) for name in list(changes) if name in content})
+    item.update(changes)
+    shown: str = template.render(
+        item=SimpleNamespace(**item, content=SimpleNamespace(**content)), urls=urls
+    )
+    return shown
+
+
+def test_a_landing_item_with_no_poster_shows_the_text_only() -> None:
+    shown = _landing_shown()
+    assert "<img" not in shown
+    # The frame holds the text of the item and nothing else.
+    assert 'sandbox srcdoc="&lt;p&gt;Come to the courtyard.&lt;/p&gt;" title="' in shown
+    assert "published-page" not in shown
+
+
+def test_the_landing_preview_escapes_the_content_of_the_item() -> None:
+    # The content comes from promo-kit or from an edit: it cannot end the attribute or the frame.
+    hostile = '"></iframe><script>alert(1)</script>'
+    shown = _landing_shown(body_html=hostile, meta_title=hostile, poster_sha256="b" * 64)
+    assert "<script" not in shown and "alert(1)</script>" not in shown
+    assert shown.count("<iframe") == shown.count("</iframe>") == 1
+    escaped = html.escape(hostile).replace("&quot;", "&#34;")
+    assert f'alt="{escaped}" />' in shown
+    assert f'<iframe class="rendered-html" sandbox srcdoc="{escaped}" title="' in shown
+
+
+def test_a_published_landing_item_links_to_the_published_page() -> None:
+    address = "https://pages.test/events/jazz/index.html"
+    link = (
+        f'<a class="published-page" href="{address}" rel="noreferrer">Open the published page</a>'
+    )
+    assert link in _landing_shown(published_url=address)
+    # Only a web address is a link: a different scheme in an `href` can run a script.
+    assert "href" not in _landing_shown(published_url="javascript:alert(1)")
 
 
 async def test_the_campaign_page_links_to_the_proposals_and_the_host_stand_in(

@@ -701,6 +701,39 @@ button.danger:hover {
   background: var(--sheet-fixed);
 }
 
+.preview-note {
+  margin: 0 0 0.4rem;
+}
+
+/* A landing page with the measures of the published page (the page template, version 1): one
+   column of 42rem with a margin of 1.5rem, the poster first, then the text. */
+.landing-preview {
+  box-sizing: border-box;
+  max-width: 45rem;
+  margin: 0 0 0.6rem;
+  padding: 1.5rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fafafa;
+}
+
+/* The poster at the full width of the column, as on the published page: no maximum height. */
+.landing-preview-poster {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto 1.5rem;
+  border-radius: 0.5rem;
+}
+
+/* The text frame is a part of the preview box: it has no border of its own. */
+.landing-preview .rendered-html {
+  display: block;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
 .raw-source {
   margin: 0;
   padding: 0.6rem;

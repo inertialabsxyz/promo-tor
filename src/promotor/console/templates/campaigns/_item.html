@@ -12,13 +12,31 @@
 <img class="poster-image" src="{{ urls.poster(sha256) }}" alt="The poster of the campaign" />
 {%- endmacro %}
 
-{#- Generated HTML as a recipient sees it. The frame runs no script and sends no form. -#}
-{% macro rendered(html, title) -%}
-<iframe class="rendered-html" sandbox srcdoc="{{ html }}" title="{{ title }}"></iframe>
+{% macro html_source(html) -%}
 <details>
   <summary class="key">HTML source</summary>
   <pre class="raw-source">{{ html }}</pre>
 </details>
+{%- endmacro %}
+
+{#- Generated HTML as a recipient sees it. The frame runs no script and sends no form. -#}
+{% macro rendered(html, title) -%}
+<iframe class="rendered-html" sandbox srcdoc="{{ html }}" title="{{ title }}"></iframe>
+{{ html_source(html) }}
+{%- endmacro %}
+
+{#- A landing page in the order of the published page: the poster, then the text. The console
+    composes this preview: it does not render the page template (EV-15). The poster is not in
+    the frame, because the frame has no origin and thus sends no session cookie: the poster
+    route would refuse it. Only a web address is a link, as in the item state. -#}
+{% macro landing_preview(item) -%}
+{% set content = item.content %}
+<p class="hint preview-note">This is a preview of the structure: the poster, then the text. It does not have the styles of the published page. The published page is the exact result.{% if item.published_url and item.published_url.startswith(("https://", "http://")) %} <a class="published-page" href="{{ item.published_url }}" rel="noreferrer">Open the published page</a>{% endif %}</p>
+<div class="landing-preview">
+  {% if content.poster_sha256 %}<img class="landing-preview-poster" src="{{ urls.poster(content.poster_sha256) }}" alt="{{ content.meta_title }}" />{% endif %}
+  <iframe class="rendered-html" sandbox srcdoc="{{ content.body_html }}" title="The text of the landing page"></iframe>
+</div>
+{{ html_source(content.body_html) }}
 {%- endmacro %}
 
 {#- The complete content of an item: what an approval is bound to (architecture §5). -#}
@@ -44,12 +62,11 @@
     <dt>meta description</dt><dd>{{ content.meta_description }}</dd>
     <dt>template</dt><dd>{{ content.template_version }}</dd>
   </dl>
-  {{ rendered(content.body_html, "The landing page") }}
+  {{ landing_preview(item) }}
   <details>
     <summary class="key">JSON-LD</summary>
     <pre class="raw-source">{{ content.json_ld | tojson(indent=2) }}</pre>
   </details>
-  {% if content.poster_sha256 %}{{ poster_image(content.poster_sha256) }}{% endif %}
   {% endif %}
 </div>
 {%- endmacro %}
