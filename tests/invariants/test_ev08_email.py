@@ -20,6 +20,7 @@ from tests.helpers import Org, find_item, get_item
 from tests.scheduling import approve_and_publish_now, tick
 
 from promotor import hashing
+from promotor.channels.email import BROADCAST_NAME_MAX_LENGTH
 from promotor.db.models import Approval, ContentVersion
 from promotor.db.session import session_scope
 from promotor.runtime import Runtime
@@ -194,3 +195,6 @@ async def test_the_request_carries_the_approved_content_the_list_and_the_sender_
     assert create.body["from"] == FROM_ADDRESS
     assert create.body["subject"] == email["content"]["subject"]
     assert create.body["html"] == email["content"]["body_html"].replace(PLACEHOLDER, MERGE_TAG)
+    # The name is a label for staff. Resend refuses a name longer than 70 characters (issue #47).
+    assert create.body["name"].startswith(f"promo-tor {email['id']} ")
+    assert len(create.body["name"]) <= BROADCAST_NAME_MAX_LENGTH == 70

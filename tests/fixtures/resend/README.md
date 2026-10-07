@@ -23,4 +23,7 @@ Notes on what the documentation does and does not say:
 - **The error envelope** (`statusCode`, `name`, `message`) is not shown on the errors page, which
   gives only each error's status, name and message. The envelope here is the one Resend's API
   returns; the adapter reads `name` and `message` and falls back to the HTTP status alone.
+- **The `name` of a broadcast has a limit of 70 characters.** The create-broadcast page gives no
+  limit. Resend answered a longer name with `422 validation_error`: "Field `name` has a maximum
+  of 70 items." (issue #47, 2026-10-07). No fixture records this answer.
 - **A missing `User-Agent`** is answered `403` with error code `1010` and a non-JSON body.

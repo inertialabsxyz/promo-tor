@@ -4,6 +4,7 @@ Resend is `FakeResend` behind `httpx.MockTransport`, answering with the response
 `tests/fixtures/resend/`. Nothing here sends a real email.
 """
 
+import hashlib
 from datetime import timedelta
 from typing import Any
 
@@ -96,12 +97,14 @@ async def test_connect_publish_an_approved_email_then_disconnect(
     # Two calls, in order: create the broadcast for the list ID, then send it.
     create, send = resend.calls
     assert (create.operation, create.method, create.path) == (CREATE, "POST", "/broadcasts")
+    key = f"{email['id']}:{email['current_version_id']}"
+    key_digest = hashlib.sha256(key.encode()).hexdigest()[:8]
     assert create.body == {
         "segment_id": "aud_123",
         "from": FROM_ADDRESS,
         "subject": approved["subject"],
         "html": approved["body_html"].replace("{{unsubscribe}}", MERGE_TAG),
-        "name": f"promo-tor {email['id']}:{email['current_version_id']}",
+        "name": f"promo-tor {email['id']} {key_digest}",
     }
     assert (send.operation, send.method) == (SEND, "POST")
     assert send.path == f"/broadcasts/{broadcast_id}/send"

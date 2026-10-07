@@ -4,6 +4,8 @@ Architecture §5, §11. Publishing against the fake Resend is in `tests/integrat
 `tests/invariants/`.
 """
 
+import hashlib
+import uuid
 from typing import Any
 
 import pytest
@@ -11,7 +13,11 @@ from tests.fakes import resend as fake_resend
 from tests.stub_checks import bare_runtime
 
 from promotor.channels import email
-from promotor.channels.email import ResendEmailAdapter, map_unsubscribe
+from promotor.channels.base import PublishRequest
+from promotor.channels.email import ResendEmailAdapter, broadcast_name, map_unsubscribe
+from promotor.db.models import CampaignItem, ContentVersion
+from promotor.publisher import pipeline
+from promotor.schemas.enums import ItemKind
 
 VALID = {"subject": "Jazz Night", "body_html": "<p>Come along.</p><p>{{unsubscribe}}</p>"}
 
@@ -127,3 +133,46 @@ def test_only_counts_are_asked_for_never_rates_or_recipients() -> None:
         "sent", "delivered", "bounced", "complained", "unsubscribed",
         "opened", "unique_opened", "clicked", "unique_clicked",
     }  # fmt: skip
+
+
+# --- The broadcast name ------------------------------------------------------------------------
+
+
+def _request(item_id: uuid.UUID, idempotency_key: str) -> PublishRequest:
+    return PublishRequest(
+        item_id=item_id,
+        campaign_id=uuid.uuid4(),
+        organisation_id=uuid.uuid4(),
+        kind=ItemKind.EMAIL,
+        platform=None,
+        variant=None,
+        content=VALID,
+        content_hash="",
+        idempotency_key=idempotency_key,
+        host_event_ref="event-1",
+        event={},
+        email_list_id="aud_123",
+    )
+
+
+def test_the_broadcast_name_of_a_real_idempotency_key_is_in_resends_limit() -> None:
+    """Regression for issue #47. Resend refused each broadcast with a 422: the name held the
+    full key of the pipeline, 83 characters, and the limit is 70."""
+    assert email.BROADCAST_NAME_MAX_LENGTH == 70
+    item, version = CampaignItem(id=uuid.uuid4()), ContentVersion(id=uuid.uuid4())
+    key = pipeline._idempotency_key(item, version)
+    # The fault: the key alone is longer than the limit permits after the prefix.
+    assert len(f"promo-tor {key}") > email.BROADCAST_NAME_MAX_LENGTH
+
+    name = broadcast_name(_request(item.id, key))
+
+    assert len(name) <= email.BROADCAST_NAME_MAX_LENGTH
+    # Staff can find the item from the name, and tell two content versions apart.
+    assert name == f"promo-tor {item.id} {hashlib.sha256(key.encode()).hexdigest()[:8]}"
+    other = pipeline._idempotency_key(item, ContentVersion(id=uuid.uuid4()))
+    assert broadcast_name(_request(item.id, other)) != name
+
+
+def test_the_broadcast_name_is_in_the_limit_for_a_key_of_any_length() -> None:
+    name = broadcast_name(_request(uuid.uuid4(), "k" * 500))
+    assert len(name) <= email.BROADCAST_NAME_MAX_LENGTH

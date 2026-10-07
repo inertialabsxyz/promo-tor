@@ -20,6 +20,7 @@ costs an unused draft at Resend, never a second send.
 The adapter sends to a segment ID and nothing else: no request it makes names a recipient (D5).
 """
 
+import hashlib
 import re
 import uuid
 from datetime import UTC
@@ -57,6 +58,11 @@ REQUEST_TIMEOUT_SECONDS = 30.0
 UNSUBSCRIBE_PLACEHOLDER = re.compile(r"(?<!\{)\{\{\s*unsubscribe\s*\}\}(?!\})")
 UNSUBSCRIBE_MERGE_TAG = "{{{RESEND_UNSUBSCRIBE_URL}}}"
 
+# Resend refuses a broadcast whose `name` is longer than this (422 `validation_error`).
+BROADCAST_NAME_MAX_LENGTH = 70
+# How many characters of the hash of the idempotency key the name carries.
+_NAME_DIGEST_LENGTH = 8
+
 BROADCAST_ID = "broadcast_id"
 # Resend has accepted the broadcast for delivery: it is going out, or will at its set time.
 _ACCEPTED_STATUSES = frozenset({"queued", "sent", "scheduled"})
@@ -90,6 +96,14 @@ def map_unsubscribe(body_html: str) -> str:
     """The approved body with promo-kit's unsubscribe placeholder replaced by Resend's merge
     tag (D5). Nothing else changes."""
     return UNSUBSCRIBE_PLACEHOLDER.sub(UNSUBSCRIBE_MERGE_TAG, body_html)
+
+
+def broadcast_name(request: PublishRequest) -> str:
+    """The label of the broadcast in Resend's dashboard: the item ID, then a short hash of the
+    idempotency key. The hash is different for each content version of the item. No code reads
+    the name: `reconcile` finds the broadcast by the ID in the checkpoint."""
+    digest = hashlib.sha256(request.idempotency_key.encode()).hexdigest()[:_NAME_DIGEST_LENGTH]
+    return f"promo-tor {request.item_id} {digest}"[:BROADCAST_NAME_MAX_LENGTH]
 
 
 class ResendEmailAdapter:
@@ -138,7 +152,7 @@ class ResendEmailAdapter:
                     "subject": request.content["subject"],
                     "html": map_unsubscribe(request.content["body_html"]),
                     # For staff looking at Resend's dashboard; recipients never see it.
-                    "name": f"promo-tor {request.idempotency_key}",
+                    "name": broadcast_name(request),
                 },
             )
             broadcast_id = _broadcast_id(created)
