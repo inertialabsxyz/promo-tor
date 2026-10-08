@@ -277,7 +277,8 @@ No table has a column for a recipient's name, address or any other personal data
   version and voids nothing. The poster is changed only by regenerating it.
 - **Fact dependency.** The tracked facts are `title`, `eventDate`, `venue`, `price` and
   `ticketUrl`. Every item defaults to depending on all five (`depends_on`). An item made
-  before `ticketUrl` was a tracked fact depends on the first four. §19 lists this as a choice to confirm.
+  before `ticketUrl` was a tracked fact depends on the first four, until its landing content gets
+  `facts`: from then it depends on each fact that the page shows. §19 lists this as a choice to confirm.
 
 **Channel mappings.** EV-2 is checked on the content the pipeline hands to the adapter. An
 adapter may apply only these fixed, deterministic mappings to it: rendering the landing

@@ -25,7 +25,7 @@ from promotor.campaigns import lifecycle
 from promotor.channels import registry
 from promotor.db.models import Approval, Blob, Campaign, CampaignItem, ContentVersion, Event
 from promotor.events import service as events
-from promotor.hosting.landing import TEMPLATE_VERSION, facts_of
+from promotor.hosting.landing import FACT_FIELDS, TEMPLATE_VERSION, facts_of
 from promotor.promokit.client import (
     AssetResult,
     EmailAsset,
@@ -237,6 +237,12 @@ async def add_version(
     item.current_version_id = version.id
     item.asset_status = AssetStatus.OK.value
     item.asset_error = None
+    if item.kind == ItemKind.LANDING and "facts" in stored:
+        # The page shows these facts, so the item depends on each of them. An item made before
+        # `ticketUrl` was a tracked fact gets it here (architecture §5).
+        shown = [fact for fact in FACT_FIELDS.values() if fact not in item.depends_on]
+        if shown:
+            item.depends_on = [*item.depends_on, *shown]
     if lifecycle.is_publishable(item):
         await approvals.void_for_item(session, item.id, reason=approvals.VOID_EDITED, now=now)
         lifecycle.return_to_draft(item)

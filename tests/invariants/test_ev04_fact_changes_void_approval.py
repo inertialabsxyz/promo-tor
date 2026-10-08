@@ -402,3 +402,47 @@ def test_changed_facts_compares_only_the_tracked_facts() -> None:
     assert changed_facts(old, {**old, "title": "B", "price": None}) == ["title", "price"]
     assert changed_facts({}, old) == ["title", "eventDate", "venue", "price"]
     assert changed_facts(old, {**old, "ticketUrl": "https://host.test/t"}) == ["ticketUrl"]
+
+
+async def test_a_page_that_got_its_facts_later_depends_on_each_fact_that_it_shows(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    host: FakeHost,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    from promotor.webhooks import outbound
+
+    # An item made before `ticketUrl` was a tracked fact depends on the first four (§5).
+    landing = find_item(campaign, "landing")
+    async with session_scope(rt.sessionmaker) as session:
+        await session.execute(
+            update(CampaignItem)
+            .where(CampaignItem.id == uuid.UUID(landing["id"]))
+            .values(depends_on=["title", "eventDate", "venue", "price"])
+        )
+    # A regeneration gives it template version 2, and thus a page with the ticket link.
+    response = await client.post(
+        f"/v1/campaigns/{campaign['id']}/assets/landing/regenerate", headers=org.headers
+    )
+    assert response.status_code == 200
+    regenerated = find_item(response.json(), "landing")
+    assert regenerated["depends_on"] == ["title", "eventDate", "venue", "price", "ticketUrl"]
+    approved = await approve(client, org, regenerated)
+
+    new_address = "https://host.test/tickets/second-date"
+    await signed_post(
+        CHANGES,
+        {"delivery_id": "d-1", "type": "updated", "event": {**event, "ticketUrl": new_address}},
+    )
+    after = await get_item(client, org, approved["id"])
+    assert after["status"] == "needs_reapproval"
+    assert after["content"]["facts"]["ticket_url"] == new_address
+    assert after["approval"]["void_reason"] == "fact_change"
+    assert not await _has_valid_approval(rt, approved["id"])
+    await outbound.deliver_due(rt, rt.clock.now())
+    assert approved["id"] in [
+        told["data"]["item_id"] for told in host.of_type("item.needs_reapproval")
+    ]
