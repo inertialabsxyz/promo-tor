@@ -18,7 +18,14 @@ def test_the_static_files_and_the_templates_are_package_data() -> None:
     # The image installs the package with `pip install .`, which copies only package data.
     patterns = _pyproject()["tool"]["setuptools"]["package-data"]["promotor"]  # type: ignore[index]  # a TOML table
     assert "console/static/*" in patterns and "**/*.html" in patterns
-    assert {path.name for path in app.STATIC.iterdir()} == {"styles.css", "progress.js"}
+    # The font file and its licence are in a directory of their own.
+    assert "console/static/fonts/*" in patterns
+    assert {path.name for path in app.STATIC.iterdir()} == {
+        "styles.css",
+        "progress.js",
+        "tokens.css",
+        "fonts",
+    }
     assert {path.name for path in pages.TEMPLATES.glob("*.html")} == {
         "base.html",
         "_parts.html",
