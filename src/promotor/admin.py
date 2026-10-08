@@ -98,7 +98,7 @@ async def _run(args: argparse.Namespace) -> int:
                         "secrets were generated; set it and run set-webhook.",
                         file=sys.stderr,
                     )
-                print("Store these now: they are not shown again.", file=sys.stderr)
+                print("\nStore these now: they are not shown again.", file=sys.stderr)
                 return 0
 
             organisation_row = await session.get(Organisation, args.org)
@@ -119,7 +119,7 @@ async def _run(args: argparse.Namespace) -> int:
                     print(f"error: {exc}", file=sys.stderr)
                     return 1
                 _print_secrets(secrets)
-            print("Store these now: they are not shown again.", file=sys.stderr)
+            print("\nStore these now: they are not shown again.", file=sys.stderr)
             return 0
     finally:
         await rt.aclose()
