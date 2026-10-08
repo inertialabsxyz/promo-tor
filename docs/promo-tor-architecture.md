@@ -1264,8 +1264,8 @@ console has every function that a full campaign needs, and plain pages are suffi
   from its own poster route, then the `facts` of the content when it has them, then
   `body_html` in a frame that runs no script, then the ticket address, in the order of the
   published page (§12). The facts are shown as the content holds them, not in the format of
-  the template. It does not render the page template, and the api has no preview
-  call (EV-15). The page says that it is a preview of the structure, and, after the item is
+  the template; only the date is shown as a date for people (§20.7). It does not render the
+  page template, and the api has no preview call (EV-15). The page says that it is a preview of the structure, and, after the item is
   published, it has a link to the published page.
 - **Accepting a proposal.** The same rule applies: the accept form carries the
   `proposed_content_hash` as the page showed it, and the console sends that value as
