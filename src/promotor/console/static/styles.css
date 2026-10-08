@@ -90,6 +90,14 @@ pre {
   overflow-wrap: anywhere;
 }
 
+/* A part that has small text already (0.87em): a value in it is not made smaller a second
+   time, because 0.87em of 0.87em is less than 13 px. */
+.hint code,
+details.tech code,
+details.tech pre {
+  font-size: 1em;
+}
+
 img {
   max-width: 100%;
 }
@@ -966,7 +974,8 @@ details.source {
 }
 
 .landing-preview dl.facts dt {
-  color: GrayText;
+  /* Not `GrayText`: it has less than 4.5:1 on the canvas in some browsers. */
+  color: CanvasText;
 }
 
 .landing-preview .rendered-html {

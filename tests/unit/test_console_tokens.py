@@ -108,3 +108,26 @@ def test_the_two_themes_follow_the_device_and_there_is_no_other_theme() -> None:
     sheet = (app.STATIC / "tokens.css").read_text()
     assert sheet.count(_DARK) == 1 and "data-theme" not in sheet
     assert sheet.count(".admin-theme {") == 2
+
+
+def test_no_text_of_the_style_sheet_is_smaller_than_13_px() -> None:
+    sheet = (app.STATIC / "styles.css").read_text()
+    # Each size is a part of the 16 px of the page, or a number of pixels.
+    sizes = re.findall(r"font-size:\s*([0-9.]+)(em|px);", sheet)
+    assert len(sizes) >= 15
+    for number, unit in sizes:
+        pixels = float(number) * (16 if unit == "em" else 1)
+        assert pixels >= 13, f"font-size: {number}{unit}"
+    # A value (`code`, `pre`) is 0.87em. In a part that is 0.87em already, it is not made
+    # smaller a second time: 0.87em of 0.87em is 12.1 px.
+    nested = sheet[sheet.index(".hint code,") :].split("}")[0]
+    assert "details.tech code," in nested and "details.tech pre {" in nested
+    assert "font-size: 1em;" in nested
+
+
+def test_a_label_in_the_content_of_the_recipient_has_the_text_colour_of_the_canvas() -> None:
+    # `GrayText` on `Canvas` is below 4.5:1 in some browsers (3.9:1 for #808080 on white).
+    sheet = (app.STATIC / "styles.css").read_text()
+    assert "GrayText" not in sheet.split("*/", 1)[1].replace("Not `GrayText`", "")
+    rule = sheet[sheet.index(".landing-preview dl.facts dt {") :].split("}")[0]
+    assert "color: CanvasText;" in rule
