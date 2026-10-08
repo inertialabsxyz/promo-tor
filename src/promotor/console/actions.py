@@ -5,7 +5,7 @@ api: `campaigns/lifecycle.py` (the transitions), `approvals/service.py` (approve
 `scheduler/service.py` (the slot, "publish now") and `campaigns/service.py` (the edit). The
 console cannot import those modules (architecture §3.2, EV-15), so
 `tests/unit/test_console_actions.py` pins each rule here to its source, and
-`tests/console/test_item_actions.py` proves that the api refuses each action that a page does
+`tests/console/test_campaign_tabs.py` proves that the api refuses each action that a page does
 not show.
 
 The api is still the judge (architecture §6). A page can be older than the item, so an action
