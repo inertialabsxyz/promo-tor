@@ -1,33 +1,23 @@
 {% extends "base.html" %}
-{% from "_parts.html" import form, status_label with context %}
+{% from "_parts.html" import form, status_label, date with context %}
 {% block title %}Connections{% endblock %}
-{% block styles %}
-<style>
-  .channel dl.facts { margin-bottom: 0.6rem; }
-  .guide { margin-top: 0.6rem; }
-</style>
-{% endblock %}
+{% block meta %}<span>The channels that this organisation publishes to. A key or a token is never shown again after it is sent.</span>{% endblock %}
 {% block content %}
-<h2>Connections</h2>
-<p class="hint">The channels that this organisation publishes to. A key or a token is never shown
-  again after it is sent.</p>
-
 <div class="grid">
   {% for channel in channels %}
   {% set connection = connections.get(channel) %}
   <section class="card channel" id="channel-{{ channel }}">
     <div class="card-head">
-      <h3>{{ channel }}</h3>
-      {% if connection %}{{ status_label(connection.status.value) }}{% else %}{{ status_label("not connected") }}{% endif %}
+      <h2>{{ channel_words(channel) }}</h2>
+      {% if connection %}{{ status_label(connection.status.value, "connection") }}{% else %}{{ status_label("not connected", "connection") }}{% endif %}
     </div>
 
     {% if connection %}
     <dl class="facts">
-      {% if connection.account_ref %}<dt>account</dt><dd>{{ connection.account_ref }}</dd>{% endif %}
-      {% if connection.scopes %}<dt>scopes</dt><dd>{{ connection.scopes | join(", ") }}</dd>{% endif %}
-      {% for key, value in connection.settings.items() %}<dt>{{ key }}</dt><dd>{{ value }}</dd>{% endfor %}
-      {% if connection.expires_at %}<dt>expires</dt><dd>{{ connection.expires_at.isoformat() }}</dd>{% endif %}
-      <dt>updated</dt><dd>{{ connection.updated_at.isoformat() }}</dd>
+      {% if connection.account_ref %}<dt>Account</dt><dd>{{ connection.account_ref }}</dd>{% endif %}
+      {% for key, value in connection.settings.items() %}<dt>{{ field_words(key) }}</dt><dd>{{ value }}</dd>{% endfor %}
+      {% if connection.expires_at %}<dt>Expires</dt><dd>{{ date(connection.expires_at) }}</dd>{% endif %}
+      <dt>Changed</dt><dd>{{ date(connection.updated_at) }}</dd>
     </dl>
     {% endif %}
 
@@ -37,27 +27,39 @@
         {#- No value attribute: the key is never put back in the form, also not after an error. -#}
         <input type="password" name="api_key" autocomplete="off" required />
       </label>
-      <label class="field">from-address
+      <label class="field">From address
+        <span class="hint">The sending address of the organisation, for example <code>The Centre &lt;news@centre.test&gt;</code>.</span>
         <input type="text" name="from_address" value="{{ from_address }}" autocomplete="off" required />
-        <span class="hint">The organisation's own sending address, for example <code>The Centre &lt;news@centre.test&gt;</code>.</span>
       </label>
-      <button type="submit" class="primary">{{ "Replace the connection" if connection else "Connect email" }}</button>
+      <button type="submit"{% if not connection %} class="primary"{% endif %}>{{ "Replace the connection" if connection else "Connect email" }}</button>
     {% endcall %}
     {% else %}
     {% call form(urls.connection_oauth_start(channel)) %}
-      <button type="submit" class="primary">{{ "Connect again" if connection else "Connect " ~ channel }}</button>
+      <button type="submit"{% if not connection %} class="primary"{% endif %}>{{ "Connect " ~ channel_words(channel) ~ " again" if connection else "Connect " ~ channel_words(channel) }}</button>
     {% endcall %}
     <p class="hint guide">The button sends the browser to the platform. After the consent, the
-      platform sends it to the api, not to the console. Come back here and load this page again to
+      platform does not send it back to this console. Come back here and load this page again to
       see the new status.</p>
     {% endif %}
 
     {% if connection %}
-    <div class="actions">
-      {% call form(urls.connection_disconnect(channel)) %}
-        <button type="submit">Disconnect {{ channel }}</button>
-      {% endcall %}
-    </div>
+    <details class="confirm">
+      <summary class="button danger">Disconnect {{ channel_words(channel) }}</summary>
+      <div class="confirm-box">
+        <p><strong>Disconnect {{ channel_words(channel) }}?</strong> No item can be published to this channel until it is connected again.</p>
+        {% call form(urls.connection_disconnect(channel)) %}
+          <button type="submit" class="danger-fill">Disconnect {{ channel_words(channel) }}</button>
+        {% endcall %}
+      </div>
+    </details>
+    <details class="tech">
+      <summary>Technical details</summary>
+      <dl class="facts">
+        {% if connection.scopes %}<dt>Scopes</dt><dd>{{ connection.scopes | join(", ") }}</dd>{% endif %}
+        {% if connection.expires_at %}<dt>Expires</dt><dd>{{ connection.expires_at.isoformat() }}</dd>{% endif %}
+        <dt>Changed</dt><dd>{{ connection.updated_at.isoformat() }}</dd>
+      </dl>
+    </details>
     {% endif %}
   </section>
   {% endfor %}

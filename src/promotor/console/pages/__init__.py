@@ -12,13 +12,13 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, NoReturn
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from fastapi import Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from promotor.console import urls
+from promotor.console import actions, display, urls
 from promotor.console.auth import FORM_TOKEN_FIELD
 from promotor.console.client import ApiClient
 
@@ -42,6 +42,35 @@ environment = Environment(
     autoescape=select_autoescape(default=True, default_for_string=True),
 )
 environment.globals.update(urls=urls, form_token_field=FORM_TOKEN_FIELD, fail=_fail)
+# The words and the dates for people (`display.py`), and the actions that the status of an item
+# permits (`actions.py`). They are globals, so that a macro has them without its context.
+environment.globals.update(
+    status_words=display.status_words,
+    item_title=display.item_title,
+    item_kind_line=display.item_kind_line,
+    asset_words=display.asset_words,
+    asset_progress=display.asset_progress,
+    channel_words=display.channel_words,
+    suggestion_words=display.suggestion_words,
+    failure_words=display.failure_words,
+    field_words=display.field_words,
+    people_date=display.people_date,
+    machine_date=display.machine_date,
+    permitted_actions=actions.permitted,
+    primary_action=actions.primary,
+)
+
+# The areas of the navigation, by the start of the path of a page.
+_SUGGESTIONS_END = "/proposals"
+
+
+def area(path: str) -> str:
+    """The area of the navigation that a page is in: its item is marked as the current one."""
+    if path.startswith(urls.CONNECTIONS):
+        return "Connections"
+    if path.startswith(urls.CAMPAIGNS):
+        return "Suggestions" if _SUGGESTIONS_END in path else "Campaigns"
+    return ""
 
 
 def tester(request: Request) -> str | None:
@@ -70,7 +99,8 @@ def render(
     """A page in the frame of `base.html`.
 
     The frame reads these optional values of `context`: `message` (the result of an action),
-    `error` (an `ApiError` to show) and `campaign_id` (adds the links to the campaign's pages).
+    `error` (an `ApiError` to show), `campaign_id` (adds the link to the suggestions of the
+    campaign) and `suggestion_count` (the number of open suggestions, if the page read them).
     Without `message`, the frame shows the one that `redirect` put in the address.
     """
     values: dict[str, Any] = {
@@ -80,6 +110,9 @@ def render(
         "message": request.query_params.get(MESSAGE_PARAMETER, "")[:MAX_MESSAGE_CHARS] or None,
         "error": None,
         "campaign_id": None,
+        "suggestion_count": None,
+        "area": area(request.url.path),
+        "organisation": getattr(request.app.state, "organisation", ""),
     }
     values.update(context)
     body = environment.get_template(template).render(values)
@@ -89,8 +122,12 @@ def render(
 def redirect(path: str, *, message: str | None = None) -> RedirectResponse:
     """Send the browser to a console page after an action (`303`, so the page is read with `GET`).
 
-    `message` is shown on that page. It is in the address, so never put a secret in it.
+    `message` is shown on that page. It is in the address, so never put a secret in it. `path`
+    can have a query and a fragment of its own (the tab of a campaign page and the item on it):
+    the message is added to the query.
     """
     if message:
-        path = f"{path}?{urlencode({MESSAGE_PARAMETER: message[:MAX_MESSAGE_CHARS]})}"
+        parts = urlsplit(path)
+        query = [*parse_qsl(parts.query), (MESSAGE_PARAMETER, message[:MAX_MESSAGE_CHARS])]
+        path = urlunsplit(parts._replace(query=urlencode(query)))
     return RedirectResponse(path, status_code=303)

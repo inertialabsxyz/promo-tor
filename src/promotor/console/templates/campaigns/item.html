@@ -1,12 +1,11 @@
 {% extends "base.html" %}
 {% from "_parts.html" import form, status_label with context %}
-{% from "campaigns/_item.html" import item_name, item_content, item_state, item_actions, time_zone_list with context %}
-{% block title %}{{ item_name(item) }}{% endblock %}
-{% block styles %}
-<style>
-  .edit textarea { min-height: 12rem; font-family: var(--mono); font-size: 0.8rem; }
-  .edit textarea[name="text"] { min-height: 7rem; font: 15px/1.4 var(--sans); }
-</style>
+{% from "campaigns/_item.html" import item_content, item_state, item_actions, item_technical, time_zone_list with context %}
+{% block title %}{{ item_title(item) }}{% endblock %}
+{% block crumbs %}<a href="{{ urls.CAMPAIGNS }}">Campaigns</a> / <a href="{{ back }}">{{ title }}</a> / {{ item_title(item) }}{% endblock %}
+{% block meta %}
+{% if item.kind != "poster" %}{{ status_label(item.status) }}{% endif %}
+{% if item.kind == "poster" or item.asset_status == "error" %}{{ status_label(item.asset_status, "asset") }}{% endif %}
 {% endblock %}
 {% block content %}
 {% if changed %}
@@ -15,55 +14,51 @@
   <p class="alert-body">Nothing was approved. This page shows the current content. Read it, then approve it again.</p>
 </div>
 {% endif %}
-<h2>{{ item_name(item) }}</h2>
-<p><a href="{{ urls.campaign(campaign.id) }}">{{ campaign.event.title or campaign.host_event_ref }}</a></p>
-<section class="card item{% if item.status == 'failed' or item.asset_status == 'error' %} failed{% endif %}" id="item-{{ item.id }}" data-item-id="{{ item.id }}">
-  <div class="card-head">
-    <p class="eyebrow">current content</p>
-    {{ status_label(item.status) }}
-  </div>
-  <div class="grid">
-    <div>{{ item_content(item) }}</div>
-    <div>{{ item_state(item) }}</div>
-  </div>
+<section class="card item{% if item.kind == 'poster' %} poster{% endif %}{% if item.status == 'failed' or item.asset_status == 'error' %} failed{% endif %}" id="item-{{ item.id }}" data-item-id="{{ item.id }}">
+  <h2>Current content</h2>
+  {{ item_state(item) }}
+  {{ item_content(item) }}
   {{ item_actions(campaign, item) }}
+  {{ item_technical(item) }}
 </section>
 
 <section class="card edit" id="edit">
-  <p class="eyebrow">edit</p>
+  <h2>{{ "Change the text" if item.kind == "social" else "Change the content" }}</h2>
   {% if item.kind == "poster" %}
-  <p class="hint">The poster is changed only by regenerating it, on the campaign page.</p>
+  <p class="hint">The poster is changed only by regenerating it: make it again in the event details of the campaign.</p>
   {% elif item.content is none %}
-  <p class="hint">This item has no content to edit. Regenerate its asset on the campaign page.</p>
+  <p class="hint">This item has no content to edit. Make its draft again in the event details of the campaign.</p>
+  {% elif "edit" not in permitted_actions(item) %}
+  <p class="hint">The content of this item cannot change now: the item is {{ status_words("item", item.status)[0] | lower }}.</p>
   {% else %}
-  <p class="hint">A change makes a new version. The item goes back to draft and needs a new approval.</p>
+  <p class="hint">A change makes a new version. The item then needs a new approval.</p>
   {% call form(urls.item_content(campaign.id, item.id)) %}
   {% if item.kind == "social" %}
-  <label class="field">text
+  <label class="field">Text
     <textarea name="text" required>
 {{ values.text }}</textarea>
   </label>
   {% elif item.kind == "email" %}
-  <label class="field">subject
+  <label class="field">Subject
     <input type="text" name="subject" value="{{ values.subject }}" required />
   </label>
-  <label class="field">body HTML
-    <textarea name="body_html" required>
+  <label class="field">Text of the email (HTML)
+    <textarea class="code" name="body_html" required>
 {{ values.body_html }}</textarea>
   </label>
   {% else %}
-  <label class="field">meta title
+  <label class="field">Title for search
     <input type="text" name="meta_title" value="{{ values.meta_title }}" required />
   </label>
-  <label class="field">meta description
+  <label class="field">Description for search
     <input type="text" name="meta_description" value="{{ values.meta_description }}" required />
   </label>
-  <label class="field">body HTML
-    <textarea name="body_html" required>
+  <label class="field">Text of the page (HTML)
+    <textarea class="code" name="body_html" required>
 {{ values.body_html }}</textarea>
   </label>
-  <label class="field">JSON-LD
-    <textarea name="json_ld" required>
+  <label class="field">Data for search engines (JSON-LD)
+    <textarea class="code" name="json_ld" required>
 {{ values.json_ld }}</textarea>
   </label>
   {% endif %}

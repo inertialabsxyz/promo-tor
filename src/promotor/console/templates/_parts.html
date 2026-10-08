@@ -1,7 +1,7 @@
 {#- Shared template parts. Import them `with context`: the form macro reads the form token of
     the session from the values that `render()` gives.
 
-        {% from "_parts.html" import form, api_error, status_label with context %} -#}
+        {% from "_parts.html" import form, api_error, status_label, date with context %} -#}
 
 {#- A form that changes state. It puts the form token in the form; without the token the console
     answers `403` (architecture §20.2). Use it for every `POST`:
@@ -15,7 +15,7 @@
     wait. The script of the console (`static/progress.js`) shows this text after the submit and
     disables the submit button. Without the script the form works as each other form does.
 
-        {% call form(urls.CAMPAIGNS, progress="promo-kit is writing the kit.") %} -#}
+        {% call form(urls.CAMPAIGNS, progress="The drafts are being made.") %} -#}
 {% macro form(action, class="", progress="") -%}
 {%- if form_token is not defined or not form_token -%}
 {{ fail("the form macro has no form token: import it 'with context', on a page behind the session guard") }}
@@ -63,7 +63,16 @@
 </div>
 {%- endmacro %}
 
-{#- The status of an item, a campaign, an event, a proposal or a connection. -#}
-{% macro status_label(value) -%}
-<span class="status" data-status="{{ value }}">{{ value | replace("_", " ") }}</span>
+{#- The status of an item, a campaign, an event, a suggestion or a connection: a dot, words and
+    a colour. `kind` says what has the status (`item`, `asset`, `campaign`, `event`,
+    `suggestion`, `connection`), because the same value has different words for each.
+    `data-status` keeps the value of the api. The words are in `console/display.py`. -#}
+{% macro status_label(value, kind="item") -%}
+{% set words = status_words(kind, value) -%}
+<span class="status{% if words[1] %} {{ words[1] }}{% endif %}" data-status="{{ value }}">{{ words[0] }}</span>
+{%- endmacro %}
+
+{#- A date for people, in the time zone of the venue. The exact value is in the attribute. -#}
+{% macro date(value) -%}
+<time datetime="{{ machine_date(value) }}">{{ people_date(value) }}</time>
 {%- endmacro %}

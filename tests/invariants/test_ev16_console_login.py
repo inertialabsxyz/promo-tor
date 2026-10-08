@@ -35,6 +35,7 @@ from tests.fakes.clock import FakeClock
 from promotor.console import urls
 from promotor.console.app import create_app
 from promotor.console.auth import FORM_TOKEN_FIELD, SESSION_COOKIE, AuthConfigError, build_auth
+from promotor.console.pages.campaigns import CHANNEL_TABS, EVENT_TAB, TAB_FIELD
 from promotor.console.settings import ConsoleSettings
 
 # The only routes that need no session (architecture §20.2). `/static/*` is a mount.
@@ -51,6 +52,10 @@ def _guarded(app: FastAPI) -> list[tuple[str, str]]:
     ]
     # Every page module registered its routes: the loops below are not empty.
     assert len(found) >= 20
+    # The campaign page with each tab: a tab is the same route with the tab in the address.
+    page = console_path(urls.CAMPAIGN)
+    tabs = (*(key for key, _ in CHANNEL_TABS), EVENT_TAB)
+    found.extend(("GET", f"{page}?{TAB_FIELD}={tab}") for tab in tabs)
     return found
 
 
@@ -243,6 +248,12 @@ async def test_no_get_route_changes_state(
     for route in console_routes(console_app):
         if "GET" in route.methods:
             await console.get(console_path(route.path, campaign))
+    # Each tab of the campaign page. The confirmation of "Stop all planned posts" is a `GET`
+    # route too, and it is in the loop above: to read it stops nothing.
+    for tab in (*(key for key, _ in CHANNEL_TABS), EVENT_TAB):
+        page = await console.get(f"{urls.campaign(campaign['id'])}?{TAB_FIELD}={tab}")
+        assert page.status_code == 200, tab
+    assert any(request.url.path.endswith(campaign["id"]) for request in api_calls.requests)
     # A page only reads the api. Each change is a `POST` with the form token.
     assert {request.method for request in api_calls.requests} <= {"GET"}
 

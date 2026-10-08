@@ -33,3 +33,6 @@ class ConsoleSettings(BaseSettings):
     testers: SecretStr = SecretStr("")
     session_secret: SecretStr = SecretStr("")
     session_seconds: int = Field(default=DEFAULT_SESSION_SECONDS, gt=0)
+    # The name of the organisation, for the venue field of the shell. Not a secret. The api has
+    # no call that gives it, so it is a setting. Empty: the shell shows no venue field.
+    organisation_name: str = Field(default="", max_length=80)

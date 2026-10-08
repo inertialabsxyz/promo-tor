@@ -2,53 +2,49 @@
 {% from "_parts.html" import form with context %}
 {% from "campaigns/_item.html" import time_zone_list with context %}
 {% block title %}New campaign{% endblock %}
-{% block styles %}
-<style>
-  .new-campaign { max-width: 44rem; }
-  .progress { margin: 0.9rem 0 0; }
-  .date-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
-</style>
-{% endblock %}
+{% block crumbs %}<a href="{{ urls.CAMPAIGNS }}">Campaigns</a> / New campaign{% endblock %}
 {% block content %}
-<h2>New campaign</h2>
-<section class="card new-campaign">
-  <p class="test-tool">Manual event entry. The console makes the reference of the event. promo-kit makes the kit: this can take up to two minutes.</p>
-  {% call form(urls.CAMPAIGNS, progress="The request is in progress. promo-kit is writing the kit and making the poster. This can take up to two minutes. Do not close this page.") %}
-  <label class="field">title
+<section class="card narrow new-campaign">
+  <p class="hint">Type the details of the event. The console makes the reference of the event. Then the drafts are made: the posts, the email, the web page and the poster. This can take up to two minutes.</p>
+  {% call form(urls.CAMPAIGNS, progress="The request is in progress. The drafts and the poster are being made. This can take up to two minutes. Do not close this page.") %}
+  <label class="field">Title
     <input type="text" name="title" value="{{ values.title }}" maxlength="300" required />
   </label>
-  <label class="field">description
+  <label class="field">Description
     <textarea name="description" maxlength="5000" required>
 {{ values.description }}</textarea>
   </label>
   <div class="date-row">
-    <label class="field">event date and time (local)
+    <label class="field">Date and time (optional)
       <input type="datetime-local" name="eventDate" value="{{ values.eventDate }}" />
     </label>
-    <label class="field">time zone
+    <label class="field">Time zone
       <input type="text" name="time_zone" list="time-zones" value="{{ values.time_zone }}" required />
     </label>
   </div>
-  <label class="field">venue
+  <label class="field">Venue (optional)
     <input type="text" name="venue" value="{{ values.venue }}" maxlength="512" />
   </label>
-  <label class="field">price
+  <label class="field">Price (optional)
     <input type="text" name="price" value="{{ values.price }}" maxlength="512" />
   </label>
-  <label class="field">ticket address
+  <label class="field">Ticket address (optional)
     <input type="url" name="ticketUrl" value="{{ values.ticketUrl }}" maxlength="512" />
   </label>
-  <label class="field">category
+  <label class="field">Category (optional)
     <input type="text" name="category" value="{{ values.category }}" maxlength="512" />
   </label>
-  <label class="field">image URL
+  <label class="field">Image address (optional)
     <input type="url" name="imageUrl" value="{{ values.imageUrl }}" maxlength="512" />
   </label>
-  <label class="field">email list ID (optional)
-    <input type="text" name="email_list_id" value="{{ values.email_list_id }}" maxlength="200" />
+  <label class="field">Email list (optional)
     <span class="hint">The ID of the list at the email provider. Not an address: the console takes no recipient data.</span>
+    <input type="text" name="email_list_id" value="{{ values.email_list_id }}" maxlength="200" />
   </label>
-  <button type="submit" class="primary">Make the campaign</button>
+  <div class="row">
+    <button type="submit" class="primary">Make the campaign</button>
+    <a class="button quiet" href="{{ urls.CAMPAIGNS }}">Go back to the campaigns</a>
+  </div>
   {% endcall %}
   {{ time_zone_list() }}
 </section>

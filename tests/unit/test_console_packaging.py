@@ -49,10 +49,26 @@ def test_make_test_runs_the_console_tests_and_make_console_runs_the_console() ->
     assert "console" in makefile.split(".PHONY:")[1].split("\n\n")[0]
 
 
-def test_the_frame_has_a_block_for_the_styles_of_one_page() -> None:
+def test_the_frame_has_the_blocks_of_a_page_and_the_style_sheet_has_the_general_parts() -> None:
     base = (pages.TEMPLATES / "base.html").read_text()
-    for block in ("{% block title %}", "{% block styles %}", "{% block content %}"):
+    # The blocks of the page header (where the page is, the title, the status, the actions)
+    # and of the content.
+    for block in (
+        "{% block title %}",
+        "{% block crumbs %}",
+        "{% block heading %}",
+        "{% block meta %}",
+        "{% block page_actions %}",
+        "{% block content %}",
+    ):
         assert block in base
+    # There is no block for the styles of one page: a template has no `style` element and no
+    # `style` attribute, and no script of its own. All styles are in the style sheet.
+    assert "{% block styles %}" not in base
+    for template in pages.TEMPLATES.rglob("*.html"):
+        source = template.read_text()
+        assert "<style" not in source and " style=" not in source, template.name
+        assert "<script" not in source or template.name == "base.html", template.name
     sheet = (app.STATIC / "styles.css").read_text()
     # The general parts that a page needs (table, form, button, status label, message).
     for selector in ("table {", "form .field {", "button,", ".status {", ".notice {", ".alert {"):

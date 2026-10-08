@@ -40,6 +40,31 @@ OPEN_PATHS = frozenset({urls.LOGIN, urls.HEALTHZ})
 SAFE_METHODS = frozenset({"GET", "HEAD"})
 PAGE_ROUTERS = (campaigns.router, connections.router, proposals.router, standin.router)
 
+# The Content-Security-Policy of each answer. The console loads only its own files: its style
+# sheets, its one script (`static/progress.js`), the Inter font file and the poster images.
+#
+# - `script-src 'self'`: no script in a page and no script of another site.
+# - `font-src 'self'`: the font file that the console hosts, and nothing more.
+# - `style-src`: the style sheets of the console. `'unsafe-inline'` is there for one reason: an
+#   email or a landing page is shown in a frame (`srcdoc`), which gets this policy, and its
+#   HTML has styles of its own. Without them it is not shown as the recipient sees it. The
+#   templates of the console have no `style` element and no `style` attribute.
+# - `img-src`: the posters of the console, and the images that an email or a landing page in a
+#   frame loads from its own address.
+# - There is no `form-action`: the form that starts OAuth is answered with a redirect to the
+#   platform, which that directive would stop.
+CONTENT_SECURITY_POLICY = "; ".join(
+    (
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self' 'unsafe-inline'",
+        "font-src 'self'",
+        "img-src 'self' data: https: http:",
+        "base-uri 'none'",
+        "frame-ancestors 'none'",
+    )
+)
+
 _ERROR_TITLES = {
     400: "The request is not valid",
     401: "Sign in again",
@@ -148,6 +173,7 @@ def create_app(
     )
     app.state.api = api
     app.state.now = current_time
+    app.state.organisation = settings.organisation_name
 
     @app.middleware("http")
     async def log_request(
@@ -155,6 +181,8 @@ def create_app(
     ) -> Response:
         started = time.monotonic()
         response = await call_next(request)
+        response.headers["Content-Security-Policy"] = CONTENT_SECURITY_POLICY
+        response.headers["X-Content-Type-Options"] = "nosniff"
         # The path only: the query can hold what a member of staff typed.
         log.info(
             "request",
