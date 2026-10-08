@@ -43,7 +43,9 @@ build-backend = "setuptools.build_meta"
 where = ["src"]
 
 [tool.setuptools.package-data]
-promotor = ["py.typed", "**/*.html", "**/*.j2", "**/*.mako", "console/static/*"]
+promotor = [
+    "py.typed", "**/*.html", "**/*.j2", "**/*.mako", "console/static/*", "console/static/fonts/*",
+]
 
 [tool.ruff]
 line-length = 100

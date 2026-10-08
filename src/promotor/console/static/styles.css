@@ -1,762 +1,1097 @@
-/* The style sheet of the promo-tor console.
+/* The style sheet of the promo-tor console: the "Harbour" admin design.
 
-   The design tokens (colours, fonts, radius) and the base rules are those of the promo-kit
-   console (promo-kit `devtool/static/styles.css`), so the two tools look the same. If the two
-   differ, copy the tokens again; do not make a new theme.
+   The values come from `tokens.css`, which is a copy of the token file of the efimera-ticket
+   repository (`src/styles/admin/tokens.css`, commit 2915302363733eee314ead0dcbea0ed0e5a502a3).
+   Do not edit that copy and do not write a second set of values here:
+   `tests/unit/test_console_tokens.py` fails if the copy changes. The rules are in
+   `planning/admin-design-guidelines.md` of that repository.
 
-   This file is frozen after Phase B.1a. It has the general parts that a page needs: the frame,
-   a table, a form, a button, a status label, a message. A style that only one page needs goes in
-   the `styles` block of that page's template. */
+   Rules of this file:
+    - No hex colour. Use a token.
+    - The border of a control (a field, a button) uses `--soft`. `--line` is only for dividers
+      and for the borders of cards: it has less than 3:1 on a surface.
+    - No text is smaller than 13 px (0.82em of 16 px).
+    - Content that staff must see as the recipient sees it (an email, a landing page, a poster)
+      is not themed. See "Content of the recipient".
+    - A template has no `style` element and no `style` attribute. All styles are here. */
 
-@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..700&family=Archivo:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap");
-
-:root {
-  color-scheme: light;
-  --paper: #f3efe6;
-  --paper-2: #ece6d8;
-  --ink: #1c1813;
-  --ink-soft: #544c40;
-  --accent: #df4626;
-  --accent-deep: #b8331a;
-  --line: #cbc1ac;
-  --gold: #b08537;
-  --radius: 3px;
-
-  /* Theme-independent: text on an accent fill, the dark header band, the button's hard shadow. */
-  --paper-fixed: #f3efe6;
-  --ink-fixed: #1c1813;
-  --line-fixed: #cbc1ac;
-  --accent-shadow: #b8331a;
-
-  /* The raised card surface — the ticket gradient's light end. */
-  --ticket-from: #fffdf8;
-  --ticket-to: #f6f1e6;
-
-  /* Generated emails and landing pages are not themed; they are always shown on white. */
-  --sheet-fixed: #fff;
-
-  /* The landing page's green pill, for an asset that came back ok. */
-  --ok: #2f6b2c;
-  --ok-tint: #e3f0e1;
-  --ok-line: #bcd9b8;
-
-  --accent-tint: rgb(223 70 38 / 10%);
-
-  /* The one deliberate drop shadow: under a ticket card. */
-  --ticket-shadow: rgb(28 24 19 / 45%);
-
-  --serif: "Fraunces", serif;
-  --sans: "Archivo", sans-serif;
-  --mono: "DM Mono", ui-monospace, monospace;
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
 }
 
-/* Dark mode follows the device, as in efimera-ticket; only the theme-relative tokens change. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme: dark;
-    --paper: #14110d;
-    --paper-2: #1f1a15;
-    --ink: #ece6d8;
-    --ink-soft: #b3a995;
-    --accent: #df4626;
-    --accent-deep: #ef6b4a;
-    --line: #3a3329;
-    --gold: #c79a4a;
-    --ticket-from: #262019;
-    --ticket-to: #1c1712;
-    --ok: #9fd09b;
-    --ok-tint: #1d2a1c;
-    --ok-line: #35502f;
-    --accent-tint: rgb(223 70 38 / 16%);
-  }
-}
+/* ---------- Base ---------- */
 
-* {
+*,
+*::before,
+*::after {
   box-sizing: border-box;
 }
 
+html {
+  font-family: var(--sans);
+  font-size: var(--fs);
+  line-height: 1.5;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
 body {
+  min-height: 100vh;
   margin: 0;
-  padding: 0 0 2.5rem;
-  font: 15px/1.5 var(--sans);
-  color: var(--ink);
-  background: var(--paper);
-  -webkit-font-smoothing: antialiased;
 }
 
 h1,
-h2 {
-  font-family: var(--serif);
-  font-weight: 500;
-  letter-spacing: -0.015em;
+h2,
+h3 {
+  margin: 0;
+  font-weight: 650;
 }
 
 h1 {
-  font-size: 1.1rem;
-  margin: 0;
+  font-size: 1.7em;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
 }
 
 h2 {
-  font-size: 1.2rem;
-  margin: 0;
+  font-size: 1.15em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-/* Section tags: the brand's eyebrow — small uppercase DM Mono in accent-deep. */
 h3 {
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  font-weight: 400;
-  margin: 0.9rem 0 0.3rem;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  color: var(--accent-deep);
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
+  font-size: 1em;
+  line-height: 1.4;
 }
 
-h4 {
-  font-family: var(--mono);
-  font-size: 0.72rem;
-  font-weight: 500;
-  margin: 0.6rem 0 0.2rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--ink-soft);
+p {
+  margin: 0;
+  max-width: 80ch;
 }
 
 a {
-  color: var(--accent-deep);
+  color: var(--accent-text);
+  text-decoration: underline;
   text-underline-offset: 2px;
+  overflow-wrap: anywhere;
 }
 
+/* Only for a value that a person copies: an ID, a hash, a code. */
 code,
-pre,
-.value {
+pre {
   font-family: var(--mono);
+  font-size: 0.87em;
+  overflow-wrap: anywhere;
 }
 
-/* --- the header band ------------------------------------------------------------------------ */
+/* A part that has small text already (0.87em): a value in it is not made smaller a second
+   time, because 0.87em of 0.87em is less than 13 px. */
+.hint code,
+details.tech code,
+details.tech pre {
+  font-size: 1em;
+}
 
-/* A dark ink band across the top, as on efimera-ticket's admin pages. It uses the fixed tokens so
-   it stays dark in dark mode. The heading is set as the wordmark: Fraunces 600 with the accent
-   dot. */
-.topbar {
+img {
+  max-width: 100%;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* The focus is always visible: a 3 px ring in the accent colour. */
+:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Text for a screen reader only. */
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip {
+  position: absolute;
+  left: 8px;
+  top: -100px;
+  z-index: 2;
+  padding: 8px 16px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--soft);
+  border-radius: 999px;
+}
+
+.skip:focus {
+  top: 8px;
+}
+
+/* ---------- Shell ---------- */
+
+.shell {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.4rem 1.5rem;
-  padding: 0.9rem 1.5rem;
-  color: var(--paper-fixed);
-  background: var(--ink-fixed);
+  gap: 8px 24px;
+  padding: 10px 32px;
+  color: var(--nav-text);
+  background: var(--nav-bg);
+  border-bottom: 1px solid var(--nav-line);
 }
 
-.topbar h1 {
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--nav-text);
+  text-decoration: none;
+}
+
+.logo {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: var(--radius);
+}
+
+.brand-name {
+  display: block;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.brand-sub {
+  display: block;
+  font-size: 0.82em;
+  line-height: 1.3;
+  color: var(--nav-soft);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.links a {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  margin-right: auto;
-  font-size: 1.45rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.topbar h1::after {
-  content: "";
-  width: 9px;
-  height: 9px;
-  margin-bottom: 3px;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-/* The navigation to each area, in the band. */
-.nav,
-.subnav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.3rem 1.25rem;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-}
-
-.nav a {
-  color: var(--line-fixed);
+  min-height: var(--control);
+  padding: 0 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--nav-text);
   text-decoration: none;
-  transition: color 0.15s;
+  border-radius: 999px;
 }
 
-.nav a:hover {
-  color: var(--paper-fixed);
+.links a:hover {
+  background: var(--nav-on-bg);
+}
+
+.links a[aria-current] {
+  font-weight: 650;
+  color: var(--nav-on-text);
+  background: var(--nav-on-bg);
+}
+
+.links .count {
+  margin-left: 8px;
+  padding: 0 8px;
+  font-size: 0.82em;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-radius: 999px;
+}
+
+.venue {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  padding: 6px 12px;
+  font-size: 0.9em;
+  color: var(--nav-text);
+  border: 1px solid var(--nav-line);
+  border-radius: 999px;
+}
+
+.venue span {
+  color: var(--nav-soft);
 }
 
 .who {
-  margin: 0;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  color: var(--line-fixed);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-left: auto;
+  font-size: 0.87em;
+  color: var(--nav-soft);
 }
 
+.venue + .who {
+  margin-left: 0;
+}
+
+/* The name of the tester is not a value to copy: it has the font of the page. */
 .who code {
-  color: var(--paper-fixed);
+  font-family: inherit;
+  font-size: 1em;
 }
 
-.signout button {
-  padding: 0.3rem 0.7rem;
-  font-size: 0.75rem;
-  color: var(--paper-fixed);
-  border-color: var(--line-fixed);
-}
-
-.signout button:hover {
-  color: var(--ink-fixed);
-  background: var(--paper-fixed);
-}
-
-/* The links to the pages of one campaign, below the band. */
-.subnav {
-  padding: 0.6rem 1.5rem;
-  background: var(--paper-2);
-  border-bottom: 1px solid var(--line);
-}
-
-.subnav a {
-  text-decoration: none;
-}
+/* ---------- Page ---------- */
 
 .page {
-  max-width: 76rem;
+  padding: 28px 36px 48px;
+}
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 1120px;
+  min-width: 0;
   margin: 0 auto;
-  padding: 1.5rem 1.5rem 0;
 }
 
-.page > h2 {
-  margin-bottom: 1rem;
-  font-size: 1.6rem;
+.wrap > * {
+  min-width: 0;
 }
 
-/* --- card ----------------------------------------------------------------------------------- */
+.crumbs {
+  font-size: 0.87em;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
 
-/* The raised surface: one item, one proposal, one form. */
-.card {
-  padding: 1rem;
-  margin-bottom: 1rem;
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.head > div {
+  min-width: 0;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 8px;
+  color: var(--soft);
+}
+
+.meta:empty {
+  display: none;
+}
+
+.row,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+#messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+#messages:empty {
+  display: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 24px;
+  align-items: start;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+
+.narrow {
+  max-width: 44rem;
+}
+
+.hint {
+  font-size: 0.87em;
+  color: var(--soft);
+}
+
+.empty {
+  color: var(--soft);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- Buttons ---------- */
+
+/* The secondary button is the default: a surface with a border. */
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: var(--control);
+  padding: 4px 20px;
+  font: inherit;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface);
+  border: 1px solid var(--soft);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+button:hover,
+.button:hover {
+  background: var(--surface-2);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+button.primary,
+.button.primary,
+button.primary:hover,
+.button.primary:hover {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+button.primary:hover:not(:disabled),
+.button.primary:hover {
+  box-shadow: 0 0 0 3px var(--tint);
+}
+
+/* Red text and a red border. Never a fill before the confirmation. */
+button.danger,
+.button.danger {
+  color: var(--bad);
+  background: var(--surface);
+  border-color: var(--bad);
+}
+
+button.danger:hover:not(:disabled),
+.button.danger:hover {
+  background: var(--bad-bg);
+}
+
+/* The button that does the dangerous action, in its confirmation. */
+button.danger-fill,
+button.danger-fill:hover {
+  color: var(--on-bad);
+  background: var(--bad-fill);
+  border-color: var(--bad-fill);
+}
+
+button.danger-fill:hover:not(:disabled) {
+  box-shadow: 0 0 0 3px var(--bad-bg);
+}
+
+button.quiet,
+.button.quiet {
+  padding: 4px 10px;
+  color: var(--accent-text);
+  background: transparent;
+  border-color: transparent;
+}
+
+button.quiet:hover:not(:disabled),
+.button.quiet:hover {
+  background: var(--tint);
+}
+
+/* "Sign out": a button that looks like the link of the mockup. */
+button.link {
+  min-height: 32px;
+  padding: 0 4px;
+  font-weight: 400;
+  color: var(--nav-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* ---------- Forms ---------- */
+
+form {
+  margin: 0;
+}
+
+form .field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+form .field .hint {
+  font-weight: 400;
+}
+
+input[type="text"],
+input[type="url"],
+input[type="password"],
+input[type="number"],
+input[type="datetime-local"],
+select,
+textarea {
+  display: block;
+  width: 100%;
+  min-height: var(--control);
+  padding: 8px 12px;
+  font: inherit;
+  font-weight: 400;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--soft);
+  border-radius: var(--radius);
+}
+
+textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+/* Text that is code: HTML, JSON. */
+textarea.code {
+  min-height: 12rem;
+  font-family: var(--mono);
+  font-size: 0.87em;
+}
+
+fieldset {
+  min-width: 0;
+  margin: 0 0 16px;
+  padding: 16px 16px 0;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: linear-gradient(var(--ticket-from), var(--ticket-to));
 }
 
-.card.failed {
-  border-color: var(--accent-deep);
-  background: var(--accent-tint);
+legend {
+  padding: 0 6px;
+  font-weight: 600;
+}
+
+.date-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 0 16px;
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 24px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 6%);
+}
+
+.card > * {
+  min-width: 0;
 }
 
 .card-head {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem 1rem;
-  margin-bottom: 0.6rem;
+  justify-content: space-between;
+  gap: 8px 12px;
 }
 
-.eyebrow {
-  margin: 0 0 0.4rem;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  color: var(--accent-deep);
+.card-head .labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
-  gap: 1rem;
-  align-items: start;
+.item-title a {
+  color: var(--text);
+  text-decoration: none;
 }
 
-.login {
-  max-width: 24rem;
-  margin: 3rem auto;
-  padding: 1.75rem 1.75rem 1.5rem;
-  box-shadow: 0 18px 40px -24px var(--ticket-shadow);
+.item-title a:hover {
+  text-decoration: underline;
 }
 
-.login h2 {
-  margin-bottom: 1.25rem;
-  font-size: 1.6rem;
+/* An item that failed has a red line at its start, and its status label says "Failed". */
+.card.failed {
+  border-left: 4px solid var(--bad);
 }
 
-/* --- table ---------------------------------------------------------------------------------- */
-
-/* Rows, not boxes: hairline rules and a paper-2 hover. */
-table {
-  width: 100%;
-  margin-bottom: 1rem;
-  border-collapse: collapse;
+/* The address that an item page opens at: the card of the item is marked. */
+.card.item:target {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--tint);
 }
 
-th {
-  padding: 0.4rem 0.6rem;
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  font-weight: 400;
-  text-align: left;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--ink-soft);
-  border-bottom: 1px solid var(--ink-soft);
+.card.test-tool {
+  border-style: dashed;
+  box-shadow: none;
 }
 
-td {
-  padding: 0.55rem 0.6rem;
-  vertical-align: top;
-  border-bottom: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-tbody tr:hover {
-  background: var(--paper-2);
-}
-
-/* A list of key and value pairs: the facts of an event, the state of an item. */
 dl.facts {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.25rem 1rem;
-  margin: 0 0 0.8rem;
+  grid-template-columns: minmax(7rem, max-content) minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
 }
 
-dl.facts dt,
-.key {
-  font-family: var(--mono);
-  font-size: 0.68rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--ink-soft);
+dl.facts dt {
+  font-size: 0.87em;
+  font-weight: 600;
+  color: var(--soft);
 }
 
 dl.facts dd {
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
 }
 
-.meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin: 0.4rem 0;
-  font-family: var(--mono);
-  font-size: 0.7rem;
-  letter-spacing: 0.04em;
-  color: var(--ink-soft);
-}
+/* ---------- Tables ---------- */
 
-.empty {
-  color: var(--ink-soft);
-  font-style: italic;
-}
-
-/* --- form ----------------------------------------------------------------------------------- */
-
-form .field {
-  display: block;
-  margin-bottom: 0.75rem;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  color: var(--ink-soft);
-}
-
-.hint {
-  margin: 0.2rem 0 0;
-  font-size: 0.8rem;
-  color: var(--ink-soft);
-}
-
-input[type="text"],
-input[type="password"],
-input[type="email"],
-input[type="url"],
-input[type="number"],
-input[type="date"],
-input[type="time"],
-input[type="datetime-local"],
-textarea,
-select {
-  display: block;
+table {
   width: 100%;
-  margin-top: 0.3rem;
-  padding: 0.5rem 0.65rem;
-  font: 15px/1.4 var(--sans);
-  letter-spacing: 0;
-  color: var(--ink);
-  background: var(--paper);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  outline: none;
+  border-collapse: collapse;
+  text-align: left;
 }
 
-input:focus,
-textarea:focus,
-select:focus {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
+th {
+  padding: 0 20px 8px 0;
+  font-size: 0.82em;
+  font-weight: 650;
+  color: var(--soft);
+  border-bottom: 1px solid var(--line);
 }
 
-/* The browser's default placeholder grey cannot be read on paper. */
-::placeholder {
-  color: var(--ink-soft);
-  opacity: 1;
+td {
+  padding: 12px 20px 12px 0;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
 }
 
-textarea {
-  min-height: 6rem;
-  resize: vertical;
+tr:last-child td {
+  border-bottom: 0;
 }
 
-input[type="checkbox"],
-input[type="radio"] {
-  accent-color: var(--accent);
+th:last-child,
+td:last-child {
+  padding-right: 0;
 }
 
-fieldset {
-  margin: 0 0 0.9rem;
-  padding: 0.5rem 0.7rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
+/* ---------- Status labels ---------- */
 
-legend {
-  padding: 0 0.3rem;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  color: var(--ink-soft);
-}
-
-/* Small forms in one row: the actions of one item. */
-.actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.5rem;
-  margin-top: 0.8rem;
-  padding-top: 0.7rem;
-  border-top: 1px dashed var(--line);
-}
-
-.actions form {
-  display: flex;
-  align-items: end;
-  gap: 0.4rem;
-}
-
-.actions input,
-.actions select {
-  width: auto;
-  margin-top: 0;
-  padding: 0.4rem 0.6rem;
-  font-size: 0.85rem;
-}
-
-/* --- button --------------------------------------------------------------------------------- */
-
-/* The default button is the ghost: an ink outline that inverts on hover. A link with the class
-   `button` looks the same. */
-button,
-a.button {
-  display: inline-block;
-  font: 600 0.85rem var(--sans);
-  padding: 0.45rem 0.9rem;
-  color: var(--ink);
-  text-decoration: none;
-  background: transparent;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  cursor: pointer;
-  transition:
-    background 0.2s,
-    color 0.2s;
-}
-
-button:hover,
-a.button:hover {
-  color: var(--paper);
-  background: var(--ink);
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
-
-/* The primary button: the accent fill with a hard 2px bottom shadow. One for each page or card:
-   the action that it is there for. */
-button.primary {
-  padding: 0.6rem 1.4rem;
-  font-size: 0.95rem;
-  color: var(--paper-fixed);
-  background: var(--accent);
-  border: 0;
-  box-shadow: 0 2px 0 var(--accent-shadow);
-  transition:
-    transform 0.15s,
-    box-shadow 0.15s;
-}
-
-button.primary:hover {
-  color: var(--paper-fixed);
-  background: var(--accent);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 0 var(--accent-shadow);
-}
-
-button.primary:active {
-  transform: translateY(1px);
-  box-shadow: 0 1px 0 var(--accent-shadow);
-}
-
-.login button.primary {
-  width: 100%;
-}
-
-/* An action that stops something: cancel, disconnect, the kill switch. */
-button.danger {
-  color: var(--accent-deep);
-  border-color: var(--accent-deep);
-}
-
-button.danger:hover {
-  color: var(--paper-fixed);
-  background: var(--accent-shadow);
-  border-color: var(--accent-shadow);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  button,
-  a.button,
-  button.primary {
-    transition: none;
-  }
-}
-
-/* --- status label --------------------------------------------------------------------------- */
-
-/* A small DM Mono capsule. Without a rule below, a status is neutral. */
+/* A dot, words and a colour. The neutral label is the default. */
 .status {
-  display: inline-block;
-  padding: 0.1rem 0.55rem;
-  font-family: var(--mono);
-  font-size: 0.66rem;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  font-size: 0.82em;
+  font-weight: 650;
   white-space: nowrap;
-  color: var(--ink-soft);
-  background: var(--paper-2);
-  border: 1px solid var(--line);
+  color: var(--soft);
+  background: var(--surface-2);
   border-radius: 999px;
 }
 
-/* Good and complete. */
-.status[data-status="ok"],
-.status[data-status="approved"],
-.status[data-status="scheduled"],
-.status[data-status="published"],
-.status[data-status="accepted"],
-.status[data-status="connected"],
-.status[data-status="active"] {
+.status::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+
+.status.ok {
   color: var(--ok);
-  background: var(--ok-tint);
-  border-color: var(--ok-line);
+  background: var(--ok-bg);
 }
 
-/* Staff must do something. */
-.status[data-status="needs_reapproval"],
-.status[data-status="paused"],
-.status[data-status="open"],
-.status[data-status="publishing"],
-.status[data-status="sold_out"] {
-  color: var(--ink);
-  border-color: var(--gold);
-  box-shadow: inset 0 -2px 0 var(--gold);
+.status.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
 }
 
-/* Failed or stopped. Small text on a fill uses the deeper `--accent-shadow`. */
-.status[data-status="error"],
-.status[data-status="failed"],
-.status[data-status="cancelled"],
-.status[data-status="expired"],
-.status[data-status="revoked"],
-.status[data-status="rejected"] {
-  color: var(--paper-fixed);
+.status.bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+
+.status.info {
+  color: var(--info);
+  background: var(--info-bg);
+}
+
+/* ---------- Tabs ---------- */
+
+/* Each tab is a link to the same page: the server shows the items of that tab. */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 4px;
+  background: var(--surface-2);
+  border-radius: 22px;
+}
+
+.tab {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+  padding: 4px 14px;
   font-weight: 500;
-  background: var(--accent-shadow);
-  border-color: var(--accent-shadow);
+  color: var(--soft);
+  text-decoration: none;
+  border-radius: 999px;
 }
 
-/* --- message -------------------------------------------------------------------------------- */
+.tab:hover {
+  color: var(--text);
+}
 
-/* The result of an action. */
+.tab[aria-current] {
+  font-weight: 650;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 12%);
+}
+
+.tab .n {
+  font-size: 0.82em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab .mark {
+  padding: 0 8px;
+  font-size: 0.82em;
+  font-weight: 650;
+  border-radius: 999px;
+}
+
+.tab .mark.bad {
+  color: var(--bad);
+  background: var(--bad-bg);
+}
+
+.tab .mark.warn {
+  color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* ---------- Messages ---------- */
+
+/* The result of an action: a confirmation. */
 .notice {
-  padding: 0.7rem 0.9rem;
-  margin: 0 0 0.9rem;
-  color: var(--ok);
-  background: var(--ok-tint);
-  border: 1px solid var(--ok-line);
+  max-width: none;
+  padding: 12px 16px;
+  color: var(--text);
+  background: var(--ok-bg);
+  border-left: 4px solid var(--ok);
   border-radius: var(--radius);
-  overflow-wrap: anywhere;
 }
 
-/* An error of the api, or a refused action. */
-.alert {
-  padding: 0.7rem 0.9rem;
-  margin-bottom: 0.9rem;
-  border: 1px solid var(--accent-deep);
+/* The system is at work: the text of a form that waits (see `progress.js`). */
+.notice.progress {
+  margin-top: 12px;
+  background: var(--info-bg);
+  border-left-color: var(--info);
+}
+
+/* Something needs the attention of the tester, with one action. */
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 12px 16px;
+  color: var(--warn);
+  background: var(--warn-bg);
+  border-left: 4px solid var(--warn);
   border-radius: var(--radius);
-  background: var(--accent-tint);
-  color: var(--accent-deep);
+}
+
+.attention b {
+  font-weight: 650;
+}
+
+.attention.stopped {
+  color: var(--bad);
+  background: var(--bad-bg);
+  border-left-color: var(--bad);
+}
+
+/* An action failed, or the content changed. */
+.alert {
+  padding: 12px 16px;
+  color: var(--text);
+  background: var(--bad-bg);
+  border-left: 4px solid var(--bad);
+  border-radius: var(--radius);
 }
 
 .alert-title {
-  margin: 0;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  font-weight: 650;
+  color: var(--bad);
 }
 
-.alert-code {
-  margin: 0.2rem 0 0;
-  font-family: var(--mono);
-  font-size: 0.8rem;
+.alert ul.details {
+  margin: 6px 0 0;
+  padding-left: 20px;
 }
 
-.alert .details {
-  margin: 0.4rem 0 0;
-  padding-left: 1.1rem;
-  font-family: var(--mono);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-
-.alert-body {
-  margin: 0.4rem 0 0;
-  white-space: pre-wrap;
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
-}
-
-/* A short text for one field or one item: a failure detail, an incorrect value. */
 .message {
-  margin: 0.5rem 0 0;
-  color: var(--accent-deep);
-  font-size: 0.85rem;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* A text that marks a part of a page as a tool for tests. */
-.test-tool {
-  padding: 0.5rem 0.8rem;
-  margin: 0 0 0.9rem;
-  font-family: var(--mono);
-  font-size: 0.75rem;
-  color: var(--ink);
-  border: 1px dashed var(--gold);
+  padding: 8px 12px;
+  color: var(--bad);
+  background: var(--bad-bg);
   border-radius: var(--radius);
 }
 
-/* --- content -------------------------------------------------------------------------------- */
+/* ---------- Items ---------- */
 
-/* The text of a post, as it will be published. */
+.item-state {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.item-state:empty {
+  display: none;
+}
+
+.when {
+  font-weight: 650;
+}
+
+.item-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.post {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.post .content-text {
+  flex: 1 1 16rem;
+}
+
 .content-text {
-  margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* The poster at its own size up to the space available, never larger. */
-.poster-image {
-  display: block;
-  max-width: 100%;
-  max-height: 64vh;
-  height: auto;
-  border: 1px solid var(--line);
+/* A panel that opens below its button, with no script: "Change the time", "More actions". */
+details.more > summary,
+details.confirm > summary {
+  list-style: none;
+}
+
+details.more > summary::-webkit-details-marker,
+details.confirm > summary::-webkit-details-marker {
+  display: none;
+}
+
+details.more[open],
+details.confirm[open] {
+  flex-basis: 100%;
+}
+
+details.more[open] > summary,
+details.confirm[open] > summary {
+  background: var(--surface-2);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 34rem;
+  margin-top: 8px;
+  padding: 16px;
+  background: var(--surface-2);
   border-radius: var(--radius);
 }
 
-/* A generated page or email, as a recipient sees it: on white, in both themes. */
-.rendered-html {
-  width: 100%;
-  height: 45vh;
-  border: 1px solid var(--line);
+.panel form .field:last-of-type {
+  margin-bottom: 12px;
+}
+
+/* The confirmation of an action that cannot be undone. */
+.confirm-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 34rem;
+  margin-top: 8px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--bad);
   border-radius: var(--radius);
-  background: var(--sheet-fixed);
 }
 
-.preview-note {
-  margin: 0 0 0.4rem;
+.confirm-box.plain {
+  border-color: var(--soft);
 }
 
-/* A landing page with the measures of the published page (the page template, version 1): one
-   column of 42rem with a margin of 1.5rem, the poster first, then the text. */
-.landing-preview {
-  box-sizing: border-box;
-  max-width: 45rem;
-  margin: 0 0 0.6rem;
-  padding: 1.5rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: #fafafa;
+/* ---------- Technical details ---------- */
+
+details.tech {
+  font-size: 0.87em;
+  color: var(--soft);
 }
 
-/* The poster at the full width of the column, as on the published page: no maximum height. */
-.landing-preview-poster {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  margin: 0 auto 1.5rem;
-  border-radius: 0.5rem;
+details.tech > summary,
+details.source > summary {
+  min-height: 24px;
+  cursor: pointer;
 }
 
-/* The text frame is a part of the preview box: it has no border of its own. */
-.landing-preview .rendered-html {
-  display: block;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
+details.tech[open] > summary {
+  margin-bottom: 8px;
+}
+
+details.tech dl.facts {
+  grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr);
+}
+
+details.tech dl.facts dt {
+  font-size: 1em;
+}
+
+details.source {
+  margin-top: 8px;
 }
 
 .raw-source {
-  margin: 0;
-  padding: 0.6rem;
-  max-height: 45vh;
+  max-height: 320px;
+  margin: 8px 0 0;
   overflow: auto;
-  font-size: 0.72rem;
+  padding: 12px;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  background: var(--paper-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  color: var(--text);
+  background: var(--surface-2);
+  border-radius: calc(var(--radius) / 2);
 }
 
-@media (max-width: 800px) {
-  .topbar {
-    padding: 0.8rem 1rem;
+/* ---------- Content of the recipient ---------- */
+
+/* An email, a landing page and a poster are shown as the recipient sees them. The frame has
+   the admin colours. The content in it is not themed: it is on the light canvas of the
+   browser in the two themes, as it is in a mail program or on the published page. */
+.rendered-html {
+  display: block;
+  width: 100%;
+  height: 22rem;
+  color-scheme: light;
+  background: Canvas;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) / 2);
+}
+
+.landing-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  color-scheme: light;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) / 2);
+}
+
+.landing-preview dl.facts dt {
+  /* Not `GrayText`: it has less than 4.5:1 on the canvas in some browsers. */
+  color: CanvasText;
+}
+
+.landing-preview .rendered-html {
+  border: 0;
+  border-radius: 0;
+}
+
+.landing-preview-poster {
+  display: block;
+  align-self: flex-start;
+  max-height: 24rem;
+}
+
+.poster-image {
+  display: block;
+  flex: none;
+  width: 96px;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) / 2);
+}
+
+.poster .poster-image {
+  width: min(100%, 20rem);
+}
+
+/* ---------- Pages ---------- */
+
+.regenerate {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 16px 24px;
+}
+
+.suggestion.closed {
+  box-shadow: none;
+}
+
+.login {
+  width: min(100%, 26rem);
+  margin: 24px auto 0;
+}
+
+/* ---------- Small screens ---------- */
+
+@media (max-width: 640px) {
+  .shell {
+    gap: 8px 12px;
+    padding: 10px 16px;
   }
 
-  .subnav {
-    padding: 0.6rem 1rem;
+  .links a {
+    padding: 0 12px;
+  }
+
+  .venue,
+  .who {
+    margin-left: 0;
   }
 
   .page {
-    padding: 1rem 1rem 0;
+    padding: 20px 16px 40px;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  dl.facts,
+  details.tech dl.facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  dl.facts dd {
+    margin-bottom: 8px;
+  }
+
+  /* A table becomes a list of cards: each cell has its heading before it. */
+  table,
+  tbody,
+  tr,
+  td {
+    display: block;
+  }
+
+  thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  tr {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  tr:last-child {
+    border-bottom: 0;
+  }
+
+  td {
+    padding: 2px 0;
+    border-bottom: 0;
+  }
+
+  td[data-label]::before {
+    content: attr(data-label) ": ";
+    font-size: 0.87em;
+    font-weight: 600;
+    color: var(--soft);
+  }
+
+  td[data-label="Event"]::before {
+    content: none;
   }
 }

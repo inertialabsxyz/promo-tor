@@ -15,6 +15,7 @@ from promotor.console import urls
 from promotor.console.client import ApiError
 from promotor.console.pages import api, redirect, render
 from promotor.schemas import ProposalAcceptRequest, ProposalRejectRequest
+from promotor.schemas.enums import ProposalStatus
 
 router = APIRouter()
 
@@ -37,6 +38,8 @@ async def _page(
         status_code=_page_status(error) if error else 200,
         campaign_id=campaign_id,
         proposals=proposals,
+        # The page has the suggestions, so the navigation can show how many are open.
+        suggestion_count=sum(1 for proposal in proposals if proposal.status == ProposalStatus.OPEN),
         error=error,
     )
 
@@ -58,7 +61,7 @@ async def accept_proposal(
         await api(request).accept_proposal(proposal_id, body)
     except ApiError as error:
         return await _page(request, campaign_id, error=error)
-    return redirect(urls.proposals(campaign_id), message="The proposal is accepted.")
+    return redirect(urls.proposals(campaign_id), message="The suggestion is accepted.")
 
 
 @router.post(urls.PROPOSAL_REJECT, response_class=HTMLResponse)
@@ -72,4 +75,4 @@ async def reject_proposal(
         await api(request).reject_proposal(proposal_id, ProposalRejectRequest(reason=text or None))
     except ApiError as error:
         return await _page(request, campaign_id, error=error)
-    return redirect(urls.proposals(campaign_id), message="The proposal is rejected.")
+    return redirect(urls.proposals(campaign_id), message="The suggestion is rejected.")

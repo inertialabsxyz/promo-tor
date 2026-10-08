@@ -15,7 +15,7 @@ import pytest
 from promotor.config import Settings
 from promotor.console import pages, urls
 from promotor.console.auth import FORM_TOKEN_FIELD
-from promotor.console.pages.campaigns import EVENT_FIELDS
+from promotor.console.pages.campaigns import EVENT_FIELDS, EVENT_TAB, tab_path
 from promotor.runtime import Runtime
 from promotor.schemas import EventIn
 from tests.console.conftest import TESTER, ApiCalls
@@ -51,6 +51,12 @@ def _campaign_path(campaign: dict[str, Any]) -> str:
     return urls.campaign(campaign["id"])
 
 
+def _event_details(campaign: dict[str, Any]) -> str:
+    """The view of the campaign page with the event details, the poster and the forms that
+    make a draft again."""
+    return tab_path(campaign["id"], EVENT_TAB)
+
+
 def _sent(api_calls: ApiCalls, method: str, suffix: str) -> list[httpx.Request]:
     return [
         request
@@ -69,8 +75,8 @@ def _card(page: httpx.Response, item: dict[str, Any]) -> str:
     """The part of a campaign page that shows one item."""
     marker = page.text.index(f'id="item-{item["id"]}"')
     start = page.text.rindex("<section", 0, marker)
-    end = page.text.find('<section class="card item', marker)
-    return page.text[start : end if end != -1 else len(page.text)]
+    # A card has no section in it, so it ends at the first end tag.
+    return page.text[start : page.text.index("</section>", marker)]
 
 
 # --- The list and the new campaign form -------------------------------------------------------
@@ -83,10 +89,19 @@ async def test_the_campaign_list_shows_each_campaign_with_a_link(
     assert response.status_code == 200
     assert api_calls.lines() == ["GET /v1/campaigns"]
     assert f'<a href="{_campaign_path(campaign)}">Midsummer Jazz Night</a>' in response.text
-    assert "evt-1001" in response.text
-    # The event date with its zone.
-    assert "2026-12-01 19:30 UTC+01:00" in response.text
-    assert 'data-status="active"' in response.text
+    # Four columns, and each heading is different from the others.
+    headings = re.findall(r'<th scope="col">([^<]+)</th>', response.text)
+    assert headings == ["Event", "Date", "Event status", "Campaign status"]
+    # The event date is a date for people, in the time zone of the venue. The reference of the
+    # event is a technical value: it is in the event details of the campaign, not in the list.
+    assert "Tuesday 1 December 2026, 19:30" in response.text
+    assert "2026-12-01" not in response.text.replace('datetime="2026-12-01', "")
+    assert "evt-1001" not in response.text
+    assert '<span class="status ok" data-status="active">On sale</span>' in response.text
+    assert (
+        '<span class="status info" data-status="active">Campaign in progress</span>'
+        in response.text
+    )
 
 
 async def test_the_campaign_list_with_no_campaign(console: httpx.AsyncClient) -> None:
@@ -103,7 +118,8 @@ async def test_the_event_form_has_only_the_fields_of_the_contract(read_form: Any
     assert set(form.fields) == {*EVENT_FIELDS, "time_zone", "email_list_id", FORM_TOKEN_FIELD}
     # The console makes the reference; the tester does not type it (§19 item 61).
     assert {*EVENT_FIELDS, "host_event_ref"} == set(EventIn.model_fields)
-    assert form.fields["time_zone"] == "UTC"
+    # The field starts with the time zone of the dates that the pages show.
+    assert form.fields["time_zone"] == "Europe/Madrid"
 
 
 async def test_an_added_field_of_the_event_form_is_refused(
@@ -146,9 +162,16 @@ async def test_a_campaign_is_made_from_the_form(
     page = await _after(console, response)
     assert page.status_code == 200
     assert "The campaign is made." in page.text
-    assert "Console Jazz Night" in page.text and event["host_event_ref"] in page.text
-    assert '<span class="event-date">2026-12-01 19:30 UTC+01:00</span>' in page.text
-    assert f"by <code>{TESTER}</code>" in page.text
+    assert "<h1>Console Jazz Night</h1>" in page.text
+    assert "Tuesday 1 December 2026, 19:30" in page.text
+    # The reference, the exact date and the tester are technical values: they are in the
+    # event details.
+    assert event["host_event_ref"] not in page.text
+    details = await console.get(tab_path(page.url.path.rsplit("/", 1)[1], EVENT_TAB))
+    assert details.status_code == 200
+    assert f"<code>{event['host_event_ref']}</code>" in details.text
+    assert '<span class="event-date">2026-12-01 19:30 UTC+01:00</span>' in details.text
+    assert f"by <code>{TESTER}</code>" in details.text
 
 
 async def test_each_event_gets_its_own_reference_with_permitted_characters_only(
@@ -213,8 +236,11 @@ async def test_the_campaign_page_shows_each_item_with_its_content_and_state(
     assert page.status_code == 200
     assert api_calls.lines() == [f"GET /v1/campaigns/{campaign['id']}"]
     assert len(campaign["items"]) == 9
+    # The poster is not published as an item: it is in the event details, not in the tabs.
+    details = await console.get(_event_details(campaign))
+    assert details.status_code == 200
     for item in campaign["items"]:
-        card = _card(page, item)
+        card = _card(details if item["kind"] == "poster" else page, item)
         assert f'data-content-hash="{item["content_hash"]}"' in card
         assert f'data-status="{item["status"]}"' in card
         assert f'href="{urls.item(campaign["id"], item["id"])}"' in card
@@ -225,6 +251,8 @@ async def test_the_campaign_page_shows_each_item_with_its_content_and_state(
     # The default slot, 48 hours before the event, with its zone.
     assert '<span class="slot">2026-11-29 18:30 UTC</span>' in card
     assert "source: default" in card
+    # The same time as a date for people, in the time zone of the venue.
+    assert "Planned for <time" in card and "Sunday 29 November 2026, 19:30</time>" in card
 
     email = find_item(campaign, "email")
     card = _card(page, email)
@@ -234,12 +262,13 @@ async def test_the_campaign_page_shows_each_item_with_its_content_and_state(
 
     poster = find_item(campaign, "poster")
     sha256 = poster["content"]["sha256"]
-    assert f'src="{urls.poster(sha256)}"' in _card(page, poster)
+    assert f'src="{urls.poster(sha256)}"' in _card(details, poster)
+    assert f'id="item-{poster["id"]}"' not in page.text
     assert f'src="{urls.poster(sha256)}"' in _card(page, find_item(campaign, "landing"))
     instagram = find_item(campaign, "social", "instagram", "announce")
     assert f'src="{urls.poster(sha256)}"' in _card(page, instagram)
     # The poster is not approved or published: it has no action.
-    assert "<form" not in _card(page, poster)
+    assert "<form" not in _card(details, poster)
 
 
 async def test_a_landing_item_is_shown_in_the_order_of_the_published_page(
@@ -299,7 +328,8 @@ def test_the_landing_preview_shows_the_facts_in_the_order_of_the_published_page(
     )
     shown = _landing_shown(facts=facts)
     order = [
-        "<dd>2026-12-01T19:30:00+01:00</dd>",
+        # A date for people, not the value of the api.
+        '<dd><time datetime="2026-12-01T19:30:00+01:00">Tuesday 1 December 2026, 19:30</time></dd>',
         "<dd>The &lt;Courtyard&gt;</dd>",
         "<dd>€12</dd>",
         '<iframe class="rendered-html" sandbox',
@@ -344,8 +374,16 @@ async def test_the_campaign_page_links_to_the_proposals_and_the_host_stand_in(
     console: httpx.AsyncClient, campaign: dict[str, Any]
 ) -> None:
     page = await console.get(_campaign_path(campaign))
-    assert f'<a class="button" href="{urls.proposals(campaign["id"])}">Proposals</a>' in page.text
-    assert f'<a class="button" href="{urls.standin(campaign["id"])}">Host stand-in</a>' in page.text
+    # The suggestions are an area of the shell on each page of the campaign.
+    assert f'<a href="{urls.proposals(campaign["id"])}">Suggestions</a>' in page.text
+    # The host stand-in is a test tool: only the event details link to it.
+    assert urls.standin(campaign["id"]) not in page.text
+    assert f'href="{_event_details(campaign)}">Event details</a>' in page.text
+    details = await console.get(_event_details(campaign))
+    link = (
+        f'<a class="button quiet" href="{urls.standin(campaign["id"])}">Open the host stand-in</a>'
+    )
+    assert link in details.text
 
 
 async def test_a_campaign_that_does_not_exist_is_a_404_with_the_api_code(
@@ -365,11 +403,13 @@ async def test_an_item_with_an_asset_error_is_shown_with_the_message(
     promokit.asset_errors = {"email": "The model refused the brief"}
     page = await _after(console, await submit(urls.CAMPAIGN_NEW, urls.CAMPAIGNS, TYPED_EVENT))
     assert page.status_code == 200
-    start = page.text.index("<h3>email</h3>")
+    start = page.text.index(">Email</a></h2>")
     card = page.text[page.text.rindex("<section", 0, start) : page.text.index("</section>", start)]
     assert 'class="card item failed"' in card
-    assert '<span class="status" data-status="error">error</span>' in card
-    assert "promo-kit did not make this asset: The model refused the brief" in card
+    assert '<span class="status bad" data-status="error">Not made</span>' in card
+    # The text does not name an internal service (the admin design guidelines, "Words").
+    assert "This draft was not made: The model refused the brief" in card
+    assert "promo-kit" not in card
     assert "This item has no content." in card
     # There is no content to approve, so there is no approve form.
     assert "/approve" not in card and "/schedule" in card
@@ -500,12 +540,14 @@ async def test_a_landing_page_that_is_saved_with_no_change_keeps_its_hash(
 
 
 async def test_an_edit_that_the_api_refuses_is_shown_with_its_code(
+    console: httpx.AsyncClient,
     client: httpx.AsyncClient,
     org: Org,
     rt: Runtime,
     campaign: dict[str, Any],
     submit: Submit,
     api_calls: ApiCalls,
+    form_token: Callable[..., str],
 ) -> None:
     post = find_item(campaign, "social", "x", "announce")
     action = urls.item_content(campaign["id"], post["id"])
@@ -544,7 +586,12 @@ async def test_an_edit_that_the_api_refuses_is_shown_with_its_code(
     # A published item cannot be changed: a `409` with the api's code and details.
     await approve(client, org, post)
     await tick(rt)
-    conflict = await submit(page_path, action, {"text": "Too late"})
+    # The page of a published item has no edit form: its status does not permit an edit. A
+    # form of a page that was shown before the item was published is still refused.
+    assert action not in (await console.get(page_path)).text
+    conflict = await console.post(
+        action, data={FORM_TOKEN_FIELD: form_token(console), "text": "Too late"}
+    )
     assert conflict.status_code == 409
     assert 'data-error-code="not_editable"' in conflict.text
     assert "The request was refused." in conflict.text
@@ -559,16 +606,21 @@ async def test_an_asset_is_regenerated_with_a_hint(
     promokit: FakePromoKit,
 ) -> None:
     action = urls.asset_regenerate(campaign["id"], "email")
-    response = await submit(_campaign_path(campaign), action, {"tweak_hint": "Make it shorter"})
+    response = await submit(_event_details(campaign), action, {"tweak_hint": "Make it shorter"})
     assert api_calls.last.url.path == f"/v1/campaigns/{campaign['id']}/assets/email/regenerate"
     assert json.loads(api_calls.last.content) == {"tweak_hint": "Make it shorter"}
+    # The browser goes to the tab that shows the new draft.
+    assert response.headers["location"].startswith(tab_path(campaign["id"], "email") + "&")
     page = await _after(console, response)
-    assert "The email asset is regenerated." in page.text
+    assert "The email is made again." in page.text
     assert "Midsummer Jazz Night (v2) [Make it shorter]" in page.text
 
-    # With no hint, the body has none.
-    response = await submit(page, urls.asset_regenerate(campaign["id"], "poster"))
+    # With no hint, the body has none. The poster is in the event details.
+    response = await submit(
+        _event_details(campaign), urls.asset_regenerate(campaign["id"], "poster")
+    )
     assert response.status_code == 303
+    assert response.headers["location"].startswith(_event_details(campaign) + "&")
     assert json.loads(api_calls.last.content) == {}
     sha256 = (await get_campaign_poster(console, campaign)).group(1)
     assert sha256 != find_item(campaign, "poster")["content"]["sha256"]
@@ -577,24 +629,25 @@ async def test_an_asset_is_regenerated_with_a_hint(
 
 
 async def get_campaign_poster(console: httpx.AsyncClient, campaign: dict[str, Any]) -> Any:
-    page = await console.get(_campaign_path(campaign))
+    page = await console.get(_event_details(campaign))
     found = re.search(r'src="/posters/([0-9a-f]{64})"', page.text)
     assert found
     return found
 
 
 async def test_a_regeneration_that_promokit_does_not_answer_is_shown_as_try_again(
-    campaign: dict[str, Any], submit: Submit, promokit: FakePromoKit
+    console: httpx.AsyncClient, campaign: dict[str, Any], submit: Submit, promokit: FakePromoKit
 ) -> None:
     promokit.unreachable = True
-    response = await submit(
-        _campaign_path(campaign), urls.asset_regenerate(campaign["id"], "social")
-    )
+    action = urls.asset_regenerate(campaign["id"], "social")
+    response = await submit(_event_details(campaign), action)
     assert response.status_code == 502
     assert "The service did not answer. Try again." in response.text
-    # The campaign page is there, with the content that did not change.
+    # The event details are there again, with the form for the next try.
+    assert f'action="{action}"' in response.text
+    # The content did not change.
     post = find_item(campaign, "social", "x", "announce")
-    assert post["content"]["text"] in _card(response, post)
+    assert post["content"]["text"] in _card(await console.get(_campaign_path(campaign)), post)
 
 
 # --- Approve ----------------------------------------------------------------------------------
@@ -621,6 +674,7 @@ async def test_an_item_is_approved_with_the_values_that_the_page_showed(
     card = _card(page, email)
     assert 'data-status="approved"' in card
     assert f"valid, by <code>{TESTER}</code> at 2026-10-02 09:00 UTC" in card
+    assert f"Approved by {TESTER} on <time" in card and "Friday 2 October 2026, 11:00" in card
 
 
 async def test_an_approval_of_changed_content_is_shown_as_look_again(
@@ -721,7 +775,10 @@ async def test_a_slot_is_typed_as_a_local_time_and_sent_with_its_offset(
         "publish_now": False,
     }
     page = await _after(console, response)
-    assert "The slot is 2026-11-20 10:00 UTC+01:00. Status: draft." in page.text
+    assert (
+        "The planned time is Friday 20 November 2026, 10:00. Status: Needs your approval."
+        in page.text
+    )
     card = _card(page, email)
     assert '<span class="slot">2026-11-20 09:00 UTC</span>' in card and "source: override" in card
 
@@ -761,13 +818,16 @@ async def test_publish_now_sends_an_approved_item_and_the_page_shows_the_link(
     campaign: dict[str, Any],
     submit: Submit,
     api_calls: ApiCalls,
+    form_token: Callable[..., str],
 ) -> None:
     email = find_item(campaign, "email")
     path = _campaign_path(campaign)
     publish = urls.item_publish_now(campaign["id"], email["id"])
 
-    # Not approved: the api refuses, and nothing is sent.
-    refused = await submit(path, publish)
+    # Not approved: the page does not show the action, the api refuses it, and nothing is
+    # sent.
+    assert publish not in (await console.get(path)).text
+    refused = await console.post(publish, data={FORM_TOKEN_FIELD: form_token(console)})
     assert refused.status_code == 409
     assert 'data-error-code="not_approved"' in refused.text
     await tick(rt)
@@ -787,6 +847,12 @@ async def test_publish_now_sends_an_approved_item_and_the_page_shows_the_link(
     assert 'data-status="published"' in card
     assert '<a class="published-link" href="' in card
     assert "2026-10-02 09:00 UTC" in card
+    # Issue 40: the time and the link are in separate elements, each on its own line.
+    assert re.search(
+        r'<p class="when">Published on <time [^>]*>Friday 2 October 2026, 11:00</time></p>\s*'
+        r'<p class="published"><a class="published-link" href="[^"]+" rel="noreferrer">',
+        card,
+    )
 
 
 async def test_a_failed_item_is_shown_with_its_failure_code(
@@ -837,7 +903,7 @@ async def test_an_item_is_paused_resumed_and_cancelled(
     resumed = await submit(page, urls.item_resume(campaign["id"], post["id"]))
     assert api_calls.lines()[-1] == f"POST /v1/items/{post['id']}/resume"
     page = await _after(console, resumed)
-    assert "The item is scheduled again." in page.text
+    assert "The item is not paused now. Status: Approved and planned." in page.text
     assert 'data-status="scheduled"' in _card(page, post)
 
     cancelled = await submit(page, urls.item_cancel(campaign["id"], post["id"]))
@@ -849,15 +915,19 @@ async def test_an_item_is_paused_resumed_and_cancelled(
 
 @pytest.mark.parametrize("action", [urls.item_pause, urls.item_resume])
 async def test_an_action_that_the_api_refuses_is_shown_with_its_code_and_details(
+    console: httpx.AsyncClient,
     client: httpx.AsyncClient,
     org: Org,
     campaign: dict[str, Any],
-    submit: Submit,
+    form_token: Callable[..., str],
     action: Callable[[str, str], str],
 ) -> None:
-    # A draft cannot be paused, and an item that is not paused cannot be resumed.
+    # A draft cannot be paused, and an item that is not paused cannot be resumed. The page
+    # does not show these actions for a draft; the api refuses a form that is sent all the same.
     post = find_item(campaign, "social", "x", "mid")
-    response = await submit(_campaign_path(campaign), action(campaign["id"], post["id"]))
+    path = action(campaign["id"], post["id"])
+    assert path not in (await console.get(_campaign_path(campaign))).text
+    response = await console.post(path, data={FORM_TOKEN_FIELD: form_token(console)})
     assert response.status_code == 409
     assert "The request was refused." in response.text
     assert 'data-error-code="invalid_transition"' in response.text
@@ -894,17 +964,38 @@ async def test_the_kill_switch_cancels_each_pending_item_of_the_event(
     pending = find_item(campaign, "social", "x", "mid")
     await approve(client, org, pending)
 
-    response = await submit(_campaign_path(campaign), urls.kill_switch(campaign["id"]))
+    # The campaign page has the danger button, which opens the confirmation. The button is a
+    # link: the campaign page itself has no form that stops the posts.
+    stop = urls.kill_switch(campaign["id"])
+    start = await console.get(_campaign_path(campaign))
+    assert f'<a class="button danger" href="{stop}">Stop all planned posts</a>' in start.text
+    assert f'action="{stop}"' not in start.text
+    # The confirmation names the event and the result, and stops nothing.
+    api_calls.clear()
+    confirmation = await console.get(stop)
+    assert confirmation.status_code == 200
+    assert api_calls.lines() == [f"GET /v1/campaigns/{campaign['id']}"]
+    assert "<h1>Stop all planned posts for Midsummer Jazz Night?</h1>" in confirmation.text
+    assert "7 items of this campaign are not published yet." in confirmation.text
+    assert "You cannot undo this." in confirmation.text
+    assert '<button type="submit" class="danger-fill">Stop the posts</button>' in confirmation.text
+    assert f'href="{_campaign_path(campaign)}">Keep the posts</a>' in confirmation.text
+    assert (await get_item(client, org, pending["id"]))["status"] == "scheduled"
+
+    response = await submit(confirmation, stop)
     assert api_calls.lines()[-2:] == [
         f"GET /v1/campaigns/{campaign['id']}",
         "POST /v1/events/evt-1001/cancel-pending",
     ]
     page = await _after(console, response)
     # Each item that can be published and is not published: nine, less the poster and one.
-    assert "The kill switch cancelled 7 pending items." in page.text
+    assert "All planned posts are stopped: 7 items are cancelled." in page.text
     assert 'data-status="cancelled"' in _card(page, pending)
     assert 'data-status="published"' in _card(page, published)
-    assert "2026-10-02 09:00 UTC" in page.text
+    # The page says when the posts were stopped, and has no stop button now.
+    assert "All planned posts of this event were stopped on <time" in page.text
+    assert "Friday 2 October 2026, 11:00</time>." in page.text
+    assert "Stop all planned posts</a>" not in page.text
 
     # Nothing that was pending is sent after it (EV-5).
     await tick(rt)

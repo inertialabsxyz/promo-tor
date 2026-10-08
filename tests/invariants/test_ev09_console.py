@@ -36,7 +36,11 @@ from tests.helpers import Org
 from promotor.console import pages, urls
 from promotor.console.auth import FORM_TOKEN_FIELD, SESSION_COOKIE, build_auth
 from promotor.console.client import ApiClient, ApiError
+from promotor.console.pages.campaigns import ALL_TAB, CHANNEL_TABS, EVENT_TAB, tab_path
 from promotor.console.settings import ConsoleSettings
+
+# Each tab of the campaign page: the items of one channel, all items and the event details.
+TABS = (ALL_TAB, *(key for key, _ in CHANNEL_TABS), EVENT_TAB)
 
 # A key that the api does not know: each call of a console that has it is refused with a `401`.
 WRONG_API_KEY = "ptk_wrong-key-0123456789abcdefghijklmnopqrstuvwxyz"
@@ -103,6 +107,10 @@ async def _use_every_route(
         path = console_path(route.path, campaign)
         if "GET" in route.methods:
             recorder.add(await client.get(path))
+            if route.path == urls.CAMPAIGN:
+                # The campaign page with each tab, and with the event details.
+                for tab in TABS:
+                    recorder.add(await client.get(tab_path(campaign["id"], tab)))
         if "POST" in route.methods:
             # An empty form: the page refuses it or the api does.
             recorder.add(await client.post(path, data={FORM_TOKEN_FIELD: token}))

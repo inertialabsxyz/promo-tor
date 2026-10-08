@@ -10,6 +10,7 @@ import re
 from datetime import timedelta
 from html import unescape
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -21,13 +22,14 @@ from promotor.config import Settings
 from promotor.console import urls
 from promotor.console.app import PAGE_ROUTERS
 from promotor.console.auth import FORM_TOKEN_FIELD
+from promotor.console.pages.campaigns import EVENT_TAB, tab_path
 from promotor.runtime import Runtime
 from promotor.schemas.enums import ProposalKind
 from tests.agenting import agent_on, propose, propose_new_post
 from tests.console.conftest import console_path, console_routes
 from tests.emailing import connect_email
 from tests.fakes.clock import FakeClock
-from tests.helpers import Org, find_item
+from tests.helpers import Org, approve, find_item
 
 # The page that a signed-in tester starts on.
 START = urls.CAMPAIGNS
@@ -47,7 +49,15 @@ async def world(
     rt: Runtime, client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
 ) -> dict[str, Any]:
     """A campaign with what makes each link and each form of the console show: an open proposal
-    for one of its items, an open proposal with content, and a connection."""
+    for one of its items, an open proposal with content, a connection, and items in the statuses
+    that permit each action. A page shows only the actions that the status of an item permits:
+    a draft (approve, the slot, cancel), a scheduled item (pause, publish now) and a paused item
+    (resume)."""
+    await approve(client, org, find_item(campaign, "social", "x", "lastcall"))
+    paused = find_item(campaign, "social", "instagram", "lastcall")
+    await approve(client, org, paused)
+    held = await client.post(f"/v1/items/{paused['id']}/pause", headers=org.headers)
+    assert held.status_code == 200, held.text
     await propose(
         rt,
         campaign,
@@ -62,7 +72,9 @@ async def world(
 
 def _pattern_of(app: FastAPI, method: str, path: str) -> str | None:
     """The route pattern of the console that serves this method and path."""
-    scope = {"type": "http", "method": method, "path": path, "root_path": ""}
+    # The address of a tab has a query (`?tab=x`), and the address of one item on a tab has a
+    # fragment. A route matches the path only.
+    scope = {"type": "http", "method": method, "path": urlsplit(path).path, "root_path": ""}
     for route in console_routes(app):
         if route.matches(scope)[0] == Match.FULL:
             return route.path
@@ -108,6 +120,10 @@ async def test_each_link_and_each_form_of_each_page_goes_to_a_route_that_is_ther
         urls.proposals(campaign_id),
         urls.standin(campaign_id),
         urls.item(campaign_id, find_item(world, "social", "x", "mid")["id"]),
+        # Each tab of the campaign page, the event details and the confirmation of "Stop all
+        # planned posts" (issue 49).
+        *(tab_path(campaign_id, tab) for tab in ("instagram", "x", "email", "landing", EVENT_TAB)),
+        urls.kill_switch(campaign_id),
     } <= set(pages)
     # A tester gets to each page and to each action of each page module from the first page.
     routes = [route for router in PAGE_ROUTERS for route in router.routes]

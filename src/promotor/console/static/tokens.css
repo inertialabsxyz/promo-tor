@@ -1,0 +1,101 @@
+/*
+ * Admin design tokens: "Harbour".
+ *
+ * The source is planning/admin-design-guidelines.md ("Colour" -> "Tokens"
+ * and "Status colours") in the efimera-ticket repository.
+ *
+ * This file is the same in efimera-ticket, promo-tor and promo-kit. Copy
+ * it as it is. Do not change a value in one repository only: change the
+ * guidelines first, then this file, then copy it again.
+ *
+ * How to use it:
+ *   1. Load this file.
+ *   2. Put class="admin-theme" on the element that contains the admin
+ *      interface. In a console that has only admin pages, that element is
+ *      <html>. In efimera-ticket it is the wrapper of the admin area, so
+ *      that the public pages do not get these tokens.
+ *   3. Use the tokens: `color: var(--text)`, `background: var(--surface)`.
+ *
+ * The theme follows the setting of the device. There is no switch.
+ *
+ * Plain CSS only. No Tailwind, no preprocessor, no import.
+ */
+
+.admin-theme {
+  color-scheme: light;
+
+  /* Sizes and fonts. These are the same in the two themes. */
+  --radius: 12px;
+  --control: 44px;
+  --fs: 16px;
+  --sans: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+    sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  /* Surfaces and text. */
+  --bg: #f3f6f5;
+  --surface: #ffffff;
+  --surface-2: #e8eeec;
+  --text: #14231f;
+  --soft: #4d5f5a;
+  --line: #d3dcd9;
+  --accent: #0f766e;
+  --on-accent: #ffffff;
+  --accent-text: #0b5f59;
+  --tint: #dff3f0;
+
+  /* The navigation bar. */
+  --nav-bg: #ffffff;
+  --nav-text: #14231f;
+  --nav-soft: #4d5f5a;
+  --nav-line: #d3dcd9;
+  --nav-on-bg: #dff3f0;
+  --nav-on-text: #0b5f59;
+
+  /* Status colours. Use the text colour on its background colour. */
+  --ok: #1a6b34;
+  --ok-bg: #e2f3e6;
+  --warn: #8a5200;
+  --warn-bg: #fdf0d5;
+  --bad: #b3261e;
+  --bad-bg: #fde7e5;
+  --bad-fill: #b3261e;
+  --on-bad: #ffffff;
+  --info: #1d5fa8;
+  --info-bg: #e3effb;
+}
+
+@media (prefers-color-scheme: dark) {
+  .admin-theme {
+    color-scheme: dark;
+
+    --bg: #0d1514;
+    --surface: #142120;
+    --surface-2: #1b2b29;
+    --text: #e4eeec;
+    --soft: #9db0ac;
+    --line: #2a3b39;
+    --accent: #4fd1c5;
+    --on-accent: #06201d;
+    --accent-text: #6fdcd2;
+    --tint: #143835;
+
+    --nav-bg: #142120;
+    --nav-text: #e4eeec;
+    --nav-soft: #9db0ac;
+    --nav-line: #2a3b39;
+    --nav-on-bg: #143835;
+    --nav-on-text: #6fdcd2;
+
+    --ok: #8fd9a4;
+    --ok-bg: #15301d;
+    --warn: #f2c466;
+    --warn-bg: #3a2a08;
+    --bad: #ff9d95;
+    --bad-bg: #3d1614;
+    --bad-fill: #ff9d95;
+    --on-bad: #2b0b09;
+    --info: #94c4f5;
+    --info-bg: #12283f;
+  }
+}

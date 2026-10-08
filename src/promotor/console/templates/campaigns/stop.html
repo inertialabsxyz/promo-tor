@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% from "_parts.html" import form with context %}
+{% block title %}Stop all planned posts{% endblock %}
+{% block crumbs %}<a href="{{ urls.CAMPAIGNS }}">Campaigns</a> / <a href="{{ urls.campaign(campaign.id) }}">{{ title }}</a> / Stop all planned posts{% endblock %}
+{% block heading %}Stop all planned posts for {{ title }}?{% endblock %}
+{% block content %}
+{#- The confirmation of the kill switch (architecture §20.3). It names the event and the result,
+    and the button repeats the verb. -#}
+<section class="card narrow" id="stop">
+  <p><strong>{{ pending_count }} item{{ " of this campaign is" if pending_count == 1 else "s of this campaign are" }} not published yet.</strong>
+    {{ "It" if pending_count == 1 else "They" }} will not be published.</p>
+  <p>Each planned post of each other campaign of this event stops too. Posts that are published stay published.</p>
+  <p><strong>You cannot undo this.</strong></p>
+  <div class="row">
+    {% call form(urls.kill_switch(campaign.id)) %}
+    <button type="submit" class="danger-fill">Stop the posts</button>
+    {% endcall %}
+    <a class="button" href="{{ urls.campaign(campaign.id) }}">Keep the posts</a>
+  </div>
+</section>
+{% endblock %}

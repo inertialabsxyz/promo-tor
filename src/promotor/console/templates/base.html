@@ -1,60 +1,83 @@
-{#- The frame of every console page.
+{#- The frame of every console page: the shell and the page header of the "Harbour" admin design.
 
     A page template starts with:
 
         {% extends "base.html" %}
         {% from "_parts.html" import form, api_error, status_label with context %}
 
-    and fills these blocks: `title`, `styles` (a `<style>` element of its own), `content`.
+    and fills these blocks: `title`, `crumbs` (where the page is), `heading` (the text of the
+    `h1`; the default is the title), `meta` (the status and the facts below the title),
+    `page_actions` (the actions for the complete page) and `content`.
+
+    A template has no `style` element, no `style` attribute and no script of its own: all styles
+    are in `static/styles.css`, on the tokens of `static/tokens.css`.
 
     `render()` of `console/pages/__init__.py` gives the frame its values: `tester`, `form_token`,
-    `message`, `error` and `campaign_id`. -#}
+    `message`, `error`, `campaign_id`, `area`, `organisation` and `suggestion_count`. -#}
 {%- from "_parts.html" import form, api_error with context -%}
 <!doctype html>
-<html lang="en">
+<html lang="en" class="admin-theme">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex" />
-    <title>{% block title %}Console{% endblock %} — promo-tor console</title>
+    <title>{% block title %}Console{% endblock %} — Promo-tor</title>
+    <link rel="stylesheet" href="{{ urls.STATIC }}/tokens.css" />
     <link rel="stylesheet" href="{{ urls.STYLESHEET }}" />
     {#- The only script of the console. It shows that a form waits for promo-kit (see the form
         macro of `_parts.html`). Each page works without it. #}
     <script src="{{ urls.STATIC }}/progress.js" defer></script>
-    {% block styles %}{% endblock %}
   </head>
   <body>
-    <header class="topbar">
-      <h1>promo-tor console</h1>
+    <a class="skip" href="#main">Go to the content</a>
+    <header class="shell">
+      {% if tester %}<a class="brand" href="{{ urls.CAMPAIGNS }}">{% else %}<span class="brand">{% endif %}
+        <span class="logo" aria-hidden="true">Pt</span>
+        <span><span class="brand-name">Promo-tor</span>{% if tester and area %}<span class="brand-sub">{{ area }}</span>{% endif %}</span>
+      {% if tester %}</a>{% else %}</span>{% endif %}
       {% if tester %}
-      <nav class="nav" aria-label="Areas">
-        <a href="{{ urls.CAMPAIGNS }}">Campaigns</a>
-        <a href="{{ urls.CAMPAIGN_NEW }}">New campaign</a>
-        <a href="{{ urls.CONNECTIONS }}">Connections</a>
+      <nav class="links" aria-label="Areas">
+        <a href="{{ urls.CAMPAIGNS }}"{% if area == "Campaigns" %} aria-current="page"{% endif %}>Campaigns</a>
+        {#- A suggestion belongs to one campaign. Thus this area shows on the pages of a campaign. #}
+        {% if campaign_id %}
+        <a href="{{ urls.proposals(campaign_id) }}"{% if area == "Suggestions" %} aria-current="page"{% endif %}>Suggestions{% if suggestion_count %} <span class="count">{{ suggestion_count }}<span class="sr"> open</span></span>{% endif %}</a>
+        {% endif %}
+        <a href="{{ urls.CONNECTIONS }}"{% if area == "Connections" %} aria-current="page"{% endif %}>Connections</a>
       </nav>
-      <p class="who">signed in as <code id="tester">{{ tester }}</code></p>
-      {% call form(urls.LOGOUT, class="signout") %}
-      <button type="submit">Sign out</button>
-      {% endcall %}
+      {% if organisation %}
+      <p class="venue"><span>Venue</span> {{ organisation }}</p>
+      {% endif %}
+      <div class="who">
+        <code id="tester">{{ tester }}</code>
+        {% call form(urls.LOGOUT, class="signout") %}
+        <button type="submit" class="link">Sign out</button>
+        {% endcall %}
+      </div>
       {% endif %}
     </header>
-    {% if tester and campaign_id %}
-    <nav class="subnav" aria-label="This campaign">
-      <a href="{{ urls.campaign(campaign_id) }}">Campaign</a>
-      <a href="{{ urls.proposals(campaign_id) }}">Proposals</a>
-      <a href="{{ urls.standin(campaign_id) }}">Host stand-in</a>
-    </nav>
-    {% endif %}
-    <main class="page">
-      <div id="messages">
-        {% if message %}
-        <p class="notice" role="status">{{ message }}</p>
+    <main class="page" id="main">
+      <div class="wrap">
+        {% set crumbs %}{% block crumbs %}{% endblock %}{% endset %}
+        {% if crumbs | trim %}
+        <p class="crumbs">{{ crumbs }}</p>
         {% endif %}
-        {% if error %}
-        {{ api_error(error) }}
-        {% endif %}
+        <div class="head">
+          <div>
+            <h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
+            <div class="meta">{% block meta %}{% endblock %}</div>
+          </div>
+          <div class="row">{% block page_actions %}{% endblock %}</div>
+        </div>
+        <div id="messages">
+          {% if message %}
+          <p class="notice" role="status">{{ message }}</p>
+          {% endif %}
+          {% if error %}
+          {{ api_error(error) }}
+          {% endif %}
+        </div>
+        {% block content %}{% endblock %}
       </div>
-      {% block content %}{% endblock %}
     </main>
   </body>
 </html>

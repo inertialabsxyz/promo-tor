@@ -1,68 +1,96 @@
 {% extends "base.html" %}
-{% from "_parts.html" import form, status_label with context %}
-{% block title %}Proposals{% endblock %}
-{% block styles %}
-<style>
-  .proposal pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.3rem 0; }
-  .proposal.closed { opacity: 0.85; }
-</style>
+{% from "_parts.html" import form, status_label, date with context %}
+{% block title %}Suggestions{% endblock %}
+{% block crumbs %}<a href="{{ urls.CAMPAIGNS }}">Campaigns</a> / <a href="{{ urls.campaign(campaign_id) }}">Campaign</a> / Suggestions{% endblock %}
+{% block meta %}<span>The campaign agent only suggests. If you accept a suggestion, you approve exactly the content that this page shows.</span>{% endblock %}
+{% block page_actions %}
+<a class="button" href="{{ urls.campaign(campaign_id) }}">Show the campaign</a>
 {% endblock %}
 {% block content %}
-<h2>Proposals</h2>
-<p class="hint">The campaign agent only proposes. Accepting a proposal approves exactly the content
-  shown here.</p>
-
 {% for proposal in proposals %}
-<section class="card proposal{% if proposal.status.value != 'open' %} closed{% endif %}" id="proposal-{{ proposal.id }}">
+{% set is_open = proposal.status.value == "open" %}
+<section class="card suggestion proposal{% if not is_open %} closed{% endif %}" id="proposal-{{ proposal.id }}">
   <div class="card-head">
-    <h3>{{ proposal.kind.value | replace("_", " ") }}</h3>
-    {{ status_label(proposal.status.value) }}
-    {% if proposal.platform %}<span class="meta">{{ proposal.platform.value }}</span>{% endif %}
-    <span class="meta">created {{ proposal.created_at.isoformat() }}</span>
+    <h2>{{ suggestion_words(proposal.kind) }}{% if proposal.platform %}: {{ channel_words(proposal.platform) }}{% endif %}</h2>
+    {{ status_label(proposal.status.value, "suggestion") }}
   </div>
+  <p class="hint">Suggested on {{ date(proposal.created_at) }}</p>
 
   <dl class="facts">
-    <dt>rationale</dt><dd>{{ proposal.rationale }}</dd>
-    {% if proposal.proposed_content is not none %}
-    <dt>proposed content</dt><dd><pre>{{ proposal.proposed_content | tojson(indent=2) }}</pre></dd>
+    <dt>Why</dt><dd>{{ proposal.rationale }}</dd>
+    {% if proposal.proposed_content is not none and proposal.proposed_content.text %}
+    <dt>New text</dt><dd class="content-text">{{ proposal.proposed_content.text }}</dd>
     {% endif %}
     {% if proposal.proposed_scheduled_at %}
-    <dt>proposed slot</dt><dd>{{ proposal.proposed_scheduled_at.isoformat() }}</dd>
+    <dt>New time</dt><dd>{{ date(proposal.proposed_scheduled_at) }}</dd>
     {% endif %}
     {% if proposal.target_item_id %}
-    <dt>item</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.target_item_id) }}">{{ proposal.target_item_id }}</a></dd>
+    <dt>Item</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.target_item_id) }}">Open the item</a></dd>
     {% endif %}
     {% if proposal.replaces_item_id %}
-    <dt>replaces</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.replaces_item_id) }}">{{ proposal.replaces_item_id }}</a></dd>
-    {% endif %}
-    <dt>evidence</dt><dd><pre>{{ proposal.evidence | tojson(indent=2) }}</pre></dd>
-    {% if proposal.proposed_content_hash %}
-    <dt>content hash</dt><dd><code>{{ proposal.proposed_content_hash }}</code></dd>
+    <dt>Replaces</dt><dd><a href="{{ urls.item(proposal.campaign_id, proposal.replaces_item_id) }}">Open the item that it replaces</a></dd>
     {% endif %}
     {% if proposal.decided_by %}
-    <dt>decided by</dt><dd>{{ proposal.decided_by }}{% if proposal.decided_at %} at {{ proposal.decided_at.isoformat() }}{% endif %}</dd>
+    <dt>Decision</dt><dd>{{ status_words("suggestion", proposal.status)[0] }} by {{ proposal.decided_by }}{% if proposal.decided_at %} on {{ date(proposal.decided_at) }}{% endif %}</dd>
     {% endif %}
-    {% if proposal.reject_reason %}<dt>reason</dt><dd>{{ proposal.reject_reason }}</dd>{% endif %}
-    {% if proposal.expire_reason %}<dt>expired because</dt><dd><code>{{ proposal.expire_reason }}</code></dd>{% endif %}
+    {% if proposal.reject_reason %}<dt>Reason</dt><dd>{{ proposal.reject_reason }}</dd>{% endif %}
+    {% if proposal.expire_reason %}<dt>Expired because</dt><dd><code>{{ proposal.expire_reason }}</code></dd>{% endif %}
   </dl>
 
-  {% if proposal.status.value == "open" %}
+  {% if is_open %}
   <div class="actions">
     {% call form(urls.proposal_accept(proposal.campaign_id, proposal.id)) %}
       {#- The hash as this page shows it. The console sends this value, not a new read (EV-12). -#}
       {% if proposal.proposed_content_hash %}
       <input type="hidden" name="proposed_content_hash" value="{{ proposal.proposed_content_hash }}" />
       {% endif %}
-      <button type="submit" class="primary">Accept</button>
+      <button type="submit" class="primary">Accept the suggestion</button>
     {% endcall %}
-    {% call form(urls.proposal_reject(proposal.campaign_id, proposal.id)) %}
-      <input type="text" name="reason" maxlength="2000" placeholder="reason (optional)" />
-      <button type="submit">Reject</button>
-    {% endcall %}
+    <details class="more">
+      <summary class="button">Reject the suggestion</summary>
+      <div class="panel">
+        {% call form(urls.proposal_reject(proposal.campaign_id, proposal.id)) %}
+          <label class="field">Reason (optional)
+            <input type="text" name="reason" maxlength="2000" />
+          </label>
+          <button type="submit">Reject the suggestion</button>
+        {% endcall %}
+      </div>
+    </details>
   </div>
   {% endif %}
+
+  <details class="tech">
+    <summary>Technical details</summary>
+    <dl class="facts">
+      <dt>Suggestion</dt><dd>{{ proposal.kind.value }} <code>{{ proposal.id }}</code></dd>
+      <dt>Made</dt><dd>{{ proposal.created_at.isoformat() }}</dd>
+      {% if proposal.proposed_scheduled_at %}
+      <dt>Proposed slot</dt><dd>{{ proposal.proposed_scheduled_at.isoformat() }}</dd>
+      {% endif %}
+      {% if proposal.target_item_id %}<dt>Item</dt><dd><code>{{ proposal.target_item_id }}</code></dd>{% endif %}
+      {% if proposal.replaces_item_id %}<dt>Replaces</dt><dd><code>{{ proposal.replaces_item_id }}</code></dd>{% endif %}
+      {% if proposal.proposed_content_hash %}
+      <dt>Content hash</dt><dd><code>{{ proposal.proposed_content_hash }}</code></dd>
+      {% endif %}
+      <dt>Facts version</dt><dd>{{ proposal.facts_version }}</dd>
+      {% if proposal.decided_at %}<dt>Decided</dt><dd>{{ proposal.decided_at.isoformat() }}</dd>{% endif %}
+    </dl>
+    {% if proposal.proposed_content is not none %}
+    <details class="source">
+      <summary>Proposed content (JSON)</summary>
+      <pre class="raw-source">{{ proposal.proposed_content | tojson(indent=2) }}</pre>
+    </details>
+    {% endif %}
+    <details class="source">
+      <summary>Evidence (JSON)</summary>
+      <pre class="raw-source">{{ proposal.evidence | tojson(indent=2) }}</pre>
+    </details>
+  </details>
 </section>
 {% else %}
-<p class="empty">This campaign has no proposals.</p>
+<section class="card">
+  <p class="empty">This campaign has no suggestions. The campaign agent makes a suggestion when the sales or the posts of the campaign give a reason.</p>
+</section>
 {% endfor %}
 {% endblock %}

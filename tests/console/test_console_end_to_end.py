@@ -19,6 +19,7 @@ import pytest
 from promotor import worker
 from promotor.config import Settings
 from promotor.console import urls
+from promotor.console.auth import FORM_TOKEN_FIELD
 from promotor.hashing import content_hash
 from promotor.runtime import Runtime
 from tests.agenting import agent_on
@@ -121,8 +122,11 @@ def cards_of(page: httpx.Response) -> Cards:
     for part in page.text.split('<section class="card item')[1:]:
         html = part.split("</section>")[0]
         found = re.search(r'data-item-id="([0-9a-f-]{36})"', html)
-        heading = re.search(r"<h3>([^<]+)</h3>", html)
+        # The values of the api that name the item (`social · x · announce`). They are in the
+        # technical details of the card; the heading has the title in plain words.
+        heading = re.search(r'<span class="item-kind">([^<]+)</span>', html)
         assert found and heading, html[:200]
+        assert re.search(r'<h2 class="item-title"><a href="[^"]+">[^<]+</a></h2>', html), html[:300]
         name = unescape(heading[1]).strip()
         if name == "poster":
             continue
@@ -299,7 +303,8 @@ async def test_a_date_change_needs_each_pending_item_approved_again_before_it_is
     changed = await tester.cards()
     assert {changed[name].status for name in pending} == {"needs_reapproval"}
     assert {changed[name].status for name in ON_APPROVAL} == {"published"}
-    assert "2026-12-15 19:30 UTC+01:00" in (await tester.console.get(tester.path)).text
+    # The header of the campaign page has the new date, as a date for people.
+    assert "Tuesday 15 December 2026, 19:30</time>" in (await tester.console.get(tester.path)).text
     # The old time of the email passes: nothing with the old date goes out (EV-4).
     await work(rt, approved["email"].slot)
     assert len(posts(rt)) == len(ON_APPROVAL)
@@ -375,7 +380,7 @@ async def test_a_sell_out_raises_a_proposal_and_the_accepted_replacement_is_publ
 
     # The worker runs the agent, which only proposes: no item changed, nothing was sent (EV-11).
     proposals = urls.proposals(tester.campaign_id)
-    assert "This campaign has no proposals." in (await tester.console.get(proposals)).text
+    assert "This campaign has no suggestions." in (await tester.console.get(proposals)).text
     await work(rt)
     assert statuses(await tester.cards()) == statuses(paused)
     assert len(posts(rt)) == len(ON_APPROVAL)
@@ -389,7 +394,7 @@ async def test_a_sell_out_raises_a_proposal_and_the_accepted_replacement_is_publ
     # The tester accepts it on the proposals page. Accepting is the approval (EV-12).
     (accept,) = re.findall(r'action="([^"]+/accept)"', page.text)
     text = await tester.act(proposals, accept)
-    assert "The proposal is accepted." in text and 'data-status="accepted"' in text
+    assert "The suggestion is accepted." in text and 'data-status="accepted"' in text
     after = await tester.cards()
     replacement = after[REPLACEMENT]
     assert f'href="{urls.item(tester.campaign_id, replacement.id)}"' in text
@@ -411,15 +416,20 @@ async def test_a_sell_out_raises_a_proposal_and_the_accepted_replacement_is_publ
 
 
 async def test_the_kill_switch_stops_each_pending_item_and_nothing_is_published_after_it(
-    rt: Runtime, tester: Browser
+    rt: Runtime, tester: Browser, form_token: Any
 ) -> None:
     approved = await tester.approval_session()
     await work(rt)
     pending = set(approved) - ON_APPROVAL
     assert len(posts(rt)) == len(ON_APPROVAL)
 
-    text = await tester.act(tester.path, urls.kill_switch(tester.campaign_id))
-    assert f"The kill switch cancelled {len(pending)} pending items." in text
+    # "Stop all planned posts" opens the confirmation. The form of that page stops the posts.
+    stop = urls.kill_switch(tester.campaign_id)
+    assert (
+        f'href="{stop}">Stop all planned posts</a>' in (await tester.console.get(tester.path)).text
+    )
+    text = await tester.act(stop, stop)
+    assert f"All planned posts are stopped: {len(pending)} items are cancelled." in text
     stopped = await tester.cards()
     assert {stopped[name].status for name in pending} == {"cancelled"}
 
@@ -430,9 +440,12 @@ async def test_the_kill_switch_stops_each_pending_item_and_nothing_is_published_
     assert_published_as_approved(rt, final, ON_APPROVAL)
     assert {final[name].status for name in pending} == {"cancelled"}
 
-    # An item that the kill switch stopped cannot be published now: the api refuses it.
-    refused = await tester.submit(
-        tester.path, urls.item_publish_now(tester.campaign_id, final[LAST_CALL].id)
+    # An item that the kill switch stopped cannot be published now: the page shows no action
+    # for it, and the api refuses a form that is sent all the same.
+    publish = urls.item_publish_now(tester.campaign_id, final[LAST_CALL].id)
+    assert "<form" not in final[LAST_CALL].html
+    refused = await tester.console.post(
+        publish, data={FORM_TOKEN_FIELD: form_token(tester.console)}
     )
     assert refused.status_code == 409, refused.text
     await work(rt)

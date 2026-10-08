@@ -3,6 +3,7 @@
 
 import io
 import json
+import re
 from collections.abc import Callable
 from datetime import timedelta
 from typing import Any
@@ -36,8 +37,18 @@ async def test_healthz_and_the_style_sheet_need_no_session(anonymous: httpx.Asyn
     sheet = await anonymous.get(urls.STYLESHEET)
     assert sheet.status_code == 200
     assert sheet.headers["content-type"].startswith("text/css")
-    # The design tokens of the promo-kit console.
-    assert "--paper: #f3efe6" in sheet.text and "--accent: #df4626" in sheet.text
+    # The style sheet uses the tokens and has no colour value of its own.
+    assert "var(--accent)" in sheet.text and not re.search(r"#[0-9a-fA-F]{3,8}\b", sheet.text)
+    # The design tokens of the admin tools ("Harbour"), and the font that the console hosts.
+    tokens = await anonymous.get(f"{urls.STATIC}/tokens.css")
+    assert tokens.status_code == 200
+    assert tokens.headers["content-type"].startswith("text/css")
+    assert "--accent: #0f766e" in tokens.text and "--accent: #4fd1c5" in tokens.text
+    font = await anonymous.get(f"{urls.STATIC}/fonts/inter-latin-wght-normal.woff2")
+    assert font.status_code == 200 and font.content[:4] == b"wOF2"
+    assert 'url("fonts/inter-latin-wght-normal.woff2")' in sheet.text
+    # No file of another site: the font and the styles come from the console only.
+    assert "http" not in sheet.text.replace("https://", "http://").split("*/", 1)[1]
 
 
 async def test_the_login_page_has_a_form_for_a_name_and_a_code(
@@ -129,10 +140,18 @@ async def test_the_frame_has_the_navigation_the_tester_name_and_the_sign_out_for
 ) -> None:
     response = await console.get("/test/campaign")
     assert response.status_code == 200
-    for path in (urls.CAMPAIGNS, urls.CAMPAIGN_NEW, urls.CONNECTIONS):
+    # The areas of the shell. "New campaign" is the primary action of the campaign list, not
+    # an area of the navigation.
+    for path in (urls.CAMPAIGNS, urls.CONNECTIONS):
         assert f'href="{path}"' in response.text
+    assert f'href="{urls.CAMPAIGN_NEW}"' not in response.text
+    assert '<span class="brand-name">Promo-tor</span>' in response.text
+    assert '<html lang="en" class="admin-theme">' in response.text
     assert f'<code id="tester">{TESTER}</code>' in response.text
+    assert f'href="{urls.STATIC}/tokens.css"' in response.text
     assert f'href="{urls.STYLESHEET}"' in response.text
+    # The tokens come first: the style sheet uses them.
+    assert response.text.index("tokens.css") < response.text.index(urls.STYLESHEET)
     form = await read_form(response, urls.LOGOUT)
     assert form.method == "post" and form.token
 
@@ -312,11 +331,13 @@ async def test_a_page_of_a_campaign_has_the_links_to_its_other_pages(
     console: httpx.AsyncClient,
 ) -> None:
     response = await console.get("/test/campaign")
-    for path in (urls.campaign("abc-123"), urls.proposals("abc-123"), urls.standin("abc-123")):
-        assert f'href="{path}"' in response.text
-    assert "Host stand-in" not in (await console.get("/test/now")).text
+    # The shell of a page of a campaign has the suggestions of that campaign.
+    assert f'<a href="{urls.proposals("abc-123")}">Suggestions</a>' in response.text
+    # The host stand-in is a test tool: it is not in the navigation. The event details of the
+    # campaign page link to it (`test_campaign_pages.py`).
+    assert urls.standin("abc-123") not in response.text and "Host stand-in" not in response.text
     plain = await console.get("/test/shown", params={"status": 409, "code": "invalid_state"})
-    assert "Host stand-in" not in plain.text
+    assert "Suggestions" not in plain.text and "/proposals" not in plain.text
 
 
 async def test_the_message_of_an_action_is_shown_once_on_the_next_page_and_escaped(
@@ -361,7 +382,11 @@ def test_templates_escape_what_they_show() -> None:
     html = template.render(
         status="needs_reapproval", error=ApiError(409, "<b>x</b>", "<script>alert(1)</script>")
     )
-    assert '<span class="status" data-status="needs_reapproval">needs reapproval</span>' in html
+    # The words of the status for a person, with the value of the api in the attribute.
+    assert (
+        '<span class="status warn" data-status="needs_reapproval">Needs a new approval</span>'
+        in html
+    )
     assert "<script>" not in html and "<b>x</b>" not in html
 
 

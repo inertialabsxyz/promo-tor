@@ -33,6 +33,7 @@ def test_the_fields_are_those_of_the_architecture() -> None:
         "testers",
         "session_secret",
         "session_seconds",
+        "organisation_name",
     }
 
 
@@ -49,6 +50,10 @@ def test_every_field_comes_from_the_environment_with_the_console_prefix(
     assert settings.session_seconds == 7 * 24 * 60 * 60
     environment.setenv("PROMOTOR_CONSOLE_SESSION_SECONDS", "3600")
     assert ConsoleSettings().session_seconds == 3600
+    # The name of the organisation is optional: without it the shell shows no venue field.
+    assert settings.organisation_name == ""
+    environment.setenv("PROMOTOR_CONSOLE_ORGANISATION_NAME", "Efímera")
+    assert ConsoleSettings().organisation_name == "Efímera"
 
 
 def test_the_console_reads_no_setting_of_the_api(environment: pytest.MonkeyPatch) -> None:

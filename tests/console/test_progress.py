@@ -15,6 +15,7 @@ import pytest
 from promotor.config import Settings
 from promotor.console import urls
 from promotor.console.app import STATIC
+from promotor.console.pages.campaigns import EVENT_TAB, tab_path
 from promotor.schemas.enums import AssetName
 from tests.console.conftest import ApiCalls
 from tests.console.test_campaign_pages import TYPED_EVENT
@@ -99,13 +100,18 @@ async def test_each_page_loads_the_script_from_a_file_and_has_no_script_of_its_o
         await console.get(urls.CAMPAIGNS),
         await console.get(urls.CAMPAIGN_NEW),
         await console.get(urls.campaign(campaign["id"])),
+        await console.get(tab_path(campaign["id"], EVENT_TAB)),
     ]
     for page in pages:
         assert page.status_code == 200
-        # One script element, with an address and no content. Thus a policy that permits only
-        # the scripts of the console itself stays possible.
+        # One script element, with an address and no content. Thus the policy of the console
+        # permits only the scripts of the console itself: no script in a page.
         assert _SCRIPT.findall(page.text) == [(f' src="{SCRIPT}" defer', "")], page.url
-        assert "unsafe-inline" not in page.headers.get("content-security-policy", "")
+        policy = dict(
+            part.strip().split(" ", 1)
+            for part in page.headers["content-security-policy"].split(";")
+        )
+        assert policy["script-src"] == "'self'" and policy["default-src"] == "'none'"
         # No event attribute in the HTML: the script adds its listeners itself.
         assert not re.search(r"\son(submit|click|load)=", page.text), page.url
 
@@ -119,26 +125,39 @@ async def test_the_new_campaign_form_has_the_marker_and_the_text_about_the_wait(
     text = marked[urls.CAMPAIGNS]
     # The text gives the state, the cause and the time.
     assert "The request is in progress." in text
-    assert "promo-kit is writing the kit" in text
+    # The text does not name an internal service (the admin design guidelines, "Words").
+    assert "The drafts and the poster are being made." in text and "promo-kit" not in text
     assert "up to two minutes" in text
 
 
 async def test_each_regenerate_form_has_the_marker_and_no_other_form_has_it(
     console: httpx.AsyncClient, campaign: dict[str, Any]
 ) -> None:
-    page = await console.get(urls.campaign(campaign["id"]))
+    # The regenerate forms are in the event details of the campaign page.
+    page = await console.get(tab_path(campaign["id"], EVENT_TAB))
     marked = _with_progress(page)
     assert set(marked) == {
         urls.asset_regenerate(campaign["id"], asset.value) for asset in AssetName
     }
+    words = {
+        AssetName.SOCIAL: "The social posts are being made again.",
+        AssetName.EMAIL: "The email is being made again.",
+        AssetName.LANDING: "The web page is being made again.",
+        AssetName.POSTER: "The poster is being made again.",
+    }
     for asset in AssetName:
         text = marked[urls.asset_regenerate(campaign["id"], asset.value)]
         assert "The request is in progress." in text
-        assert f"promo-kit is making the {asset.value} asset again" in text
+        assert words[asset] in text and "promo-kit" not in text
         assert "up to two minutes" in text
     # The forms that do not wait for promo-kit are not changed.
     assert len(_forms(page)) > len(marked)
-    for path in (urls.CAMPAIGNS, urls.proposals(campaign["id"]), urls.standin(campaign["id"])):
+    for path in (
+        urls.CAMPAIGNS,
+        urls.campaign(campaign["id"]),
+        urls.proposals(campaign["id"]),
+        urls.standin(campaign["id"]),
+    ):
         assert _with_progress(await console.get(path)) == {}, path
 
 
@@ -153,7 +172,7 @@ async def test_a_form_that_is_shown_again_after_a_promokit_failure_is_usable(
     assert set(_with_progress(again)) == {urls.CAMPAIGNS}
 
     action = urls.asset_regenerate(campaign["id"], "social")
-    again = await submit(urls.campaign(campaign["id"]), action)
+    again = await submit(tab_path(campaign["id"], EVENT_TAB), action)
     assert again.status_code == 502
     assert action in _with_progress(again)
 

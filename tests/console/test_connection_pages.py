@@ -186,7 +186,7 @@ async def test_disconnecting_removes_the_connection(
     assert api_calls.lines()[-1] == "DELETE /v1/connections/email"
     assert await list_connections(client, org) == []
     page = await console.get(done.headers["location"])
-    assert "email is disconnected." in page.text
+    assert "Email is disconnected." in page.text
     assert page.text.count('data-status="not connected"') == 3
 
 

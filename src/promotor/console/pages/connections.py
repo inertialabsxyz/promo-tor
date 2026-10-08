@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, Response
 from pydantic import SecretStr
 
-from promotor.console import urls
+from promotor.console import display, urls
 from promotor.console.client import ApiError
 from promotor.console.pages import api, redirect, render
 from promotor.schemas import ConnectionResponse, EmailConnectionRequest
@@ -97,4 +97,4 @@ async def disconnect(request: Request, channel: ConnectionChannel) -> Response:
         await api(request).disconnect(channel)
     except ApiError as error:
         return await _page(request, error=error)
-    return redirect(urls.CONNECTIONS, message=f"{channel.value} is disconnected.")
+    return redirect(urls.CONNECTIONS, message=f"{display.channel_words(channel)} is disconnected.")

@@ -1,30 +1,31 @@
 {% extends "base.html" %}
-{% from "_parts.html" import status_label with context %}
+{% from "_parts.html" import status_label, date with context %}
 {% block title %}Campaigns{% endblock %}
+{% block page_actions %}
+<a class="button primary" href="{{ urls.CAMPAIGN_NEW }}">New campaign</a>
+{% endblock %}
 {% block content %}
-<h2>Campaigns</h2>
 {% if campaigns %}
-<table>
-  <thead>
-    <tr><th>Event</th><th>Event date</th><th>Event</th><th>Campaign</th><th>Made</th></tr>
-  </thead>
-  <tbody>
-    {% for campaign in campaigns %}
-    <tr>
-      <td>
-        <a href="{{ urls.campaign(campaign.id) }}">{{ campaign.event.title or campaign.host_event_ref }}</a>
-        <p class="meta"><span>{{ campaign.host_event_ref }}</span></p>
-      </td>
-      <td>{% if campaign.event.eventDate %}{{ when(campaign.event.eventDate) }}{% else %}<span class="empty">no date</span>{% endif %}</td>
-      <td>{{ status_label(campaign.event_status) }}</td>
-      <td>{{ status_label(campaign.status) }}</td>
-      <td>{{ when(campaign.created_at) }}{% if campaign.created_by %} <span class="hint">by {{ campaign.created_by }}</span>{% endif %}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+<section class="card">
+  <table>
+    <thead>
+      <tr><th scope="col">Event</th><th scope="col">Date</th><th scope="col">Event status</th><th scope="col">Campaign status</th></tr>
+    </thead>
+    <tbody>
+      {% for campaign in campaigns %}
+      <tr>
+        <td data-label="Event"><a href="{{ urls.campaign(campaign.id) }}">{{ campaign.event.title or campaign.host_event_ref }}</a></td>
+        <td data-label="Date">{% if campaign.event.eventDate %}{{ date(campaign.event.eventDate) }}{% else %}<span class="empty">No date</span>{% endif %}</td>
+        <td data-label="Event status">{{ status_label(campaign.event_status, "event") }}</td>
+        <td data-label="Campaign status">{{ status_label(campaign.status, "campaign") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
 {% else %}
-<p class="empty">There are no campaigns.</p>
+<section class="card">
+  <p class="empty">There are no campaigns. A campaign has the posts, the email and the web page for one event. Make the first one with "New campaign".</p>
+</section>
 {% endif %}
-<p><a class="button" href="{{ urls.CAMPAIGN_NEW }}">New campaign</a></p>
 {% endblock %}

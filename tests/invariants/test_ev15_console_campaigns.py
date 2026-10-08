@@ -26,6 +26,7 @@ from promotor.api.app import create_app as create_api_app
 from promotor.config import Settings
 from promotor.console import urls
 from promotor.console.pages import campaigns
+from promotor.console.pages.campaigns import EVENT_TAB, tab_path
 from promotor.runtime import Runtime
 
 # Page or action of the console → the calls of architecture §20.3 that it makes, in order.
@@ -47,6 +48,9 @@ CALLS: dict[tuple[str, str], list[tuple[str, str]]] = {
     ("POST", urls.ITEM_PAUSE): [("POST", "/v1/items/{item_id}/pause")],
     ("POST", urls.ITEM_RESUME): [("POST", "/v1/items/{item_id}/resume")],
     ("POST", urls.ITEM_CANCEL): [("POST", "/v1/items/{item_id}/cancel")],
+    # The confirmation of the kill switch ("Stop all planned posts") reads the campaign and
+    # changes nothing.
+    ("GET", urls.KILL_SWITCH): [("GET", "/v1/campaigns/{campaign_id}")],
     # The kill switch of the api is for an event; the campaign gives the reference of its event.
     ("POST", urls.KILL_SWITCH): [
         ("GET", "/v1/campaigns/{campaign_id}"),
@@ -167,7 +171,10 @@ async def test_each_page_and_action_sends_the_calls_of_the_table(
     )
     assert json.loads(request.content) == {"content": {"text": "A new text"}}
 
-    form = await read_form(page, urls.asset_regenerate(campaign_id, "email"))
+    # The regenerate forms are in the event details of the campaign page.
+    form = await read_form(
+        tab_path(campaign_id, EVENT_TAB), urls.asset_regenerate(campaign_id, "email")
+    )
     (request,) = await checker.run(
         ("POST", urls.ASSET_REGENERATE),
         send_form(form, {"tweak_hint": "Make it shorter"}),
@@ -223,7 +230,11 @@ async def test_each_page_and_action_sends_the_calls_of_the_table(
     form = await read_form(page, urls.item_cancel(campaign_id, other["id"]))
     (request,) = await checker.run(("POST", urls.ITEM_CANCEL), send_form(form), item_id=other["id"])
     assert request.content == b""
-    form = await read_form(page, urls.kill_switch(campaign_id))
+    # The campaign page links to the confirmation, and the form of the confirmation stops the
+    # posts.
+    confirmation = urls.kill_switch(campaign_id)
+    await checker.run(("GET", urls.KILL_SWITCH), console.get(confirmation), campaign_id=campaign_id)
+    form = await read_form(confirmation, urls.kill_switch(campaign_id))
     _, request = await checker.run(
         ("POST", urls.KILL_SWITCH), send_form(form), campaign_id=campaign_id, host_event_ref=ref
     )

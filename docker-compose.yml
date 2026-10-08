@@ -92,6 +92,8 @@ services:
       # Sign in with the name `tester` and this access code.
       PROMOTOR_CONSOLE_TESTERS: tester:local-test-code-not-for-production
       PROMOTOR_CONSOLE_SESSION_SECRET: local-test-session-key-not-for-production
+      # Optional: the name of the organisation, for the venue field of the shell. Not a secret.
+      PROMOTOR_CONSOLE_ORGANISATION_NAME: ${PROMOTOR_CONSOLE_ORGANISATION_NAME:-}
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

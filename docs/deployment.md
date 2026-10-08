@@ -445,6 +445,13 @@ The console is a test and operator tool (requirements D11, FR-20 to FR-22; archi
 A signed-in tester types in an event, then reviews, approves, schedules and follows the campaign.
 It is not the review screen of the centre's staff: the ticket system has that screen.
 
+The console has the admin design that the three staff tools share (architecture §20.7). Its
+areas are "Campaigns", "Connections" and, on the pages of a campaign, "Suggestions" (the
+proposals of the campaign agent). The campaign page shows the items in tabs, one for each
+channel. "Stop all planned posts" is the kill switch for the event, and it asks for a
+confirmation. The host stand-in is a test tool: the link to it is in "Event details" of a
+campaign, not in the navigation. The light or the dark theme follows the device.
+
 - The console is the third command of the same image:
   `uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log`.
   Keep `--no-access-log`. Without it, uvicorn writes the query of each request to the log.
@@ -453,6 +460,9 @@ It is not the review screen of the centre's staff: the ticket system has that sc
 - The console keeps no state. You can stop it and start it at any time.
 - `GET /healthz` gives `{"status":"ok"}`. This check needs no login.
 - The console serves one organisation: the organisation of its API key.
+- The console loads no file from a different site. The font (Inter) and the style sheets are
+  files of the console, and each answer has a Content-Security-Policy that permits only these
+  files and the one script of the console.
 
 **The console can publish to the real accounts of the organisation.** A person who has an access
 code can approve and publish. Give an access code only to a tester.
@@ -474,8 +484,9 @@ There are two places to run it:
 | `PROMOTOR_CONSOLE_TESTERS` | The testers: `name:code` pairs with a comma between them (§10.2). |
 | `PROMOTOR_CONSOLE_SESSION_SECRET` | The session key: 32 characters or more (§10.2). |
 | `PROMOTOR_CONSOLE_SESSION_SECONDS` | Optional. How long a login stays. The default is `604800` (seven days). |
+| `PROMOTOR_CONSOLE_ORGANISATION_NAME` | Optional. The name of the organisation, for example `Efímera`. The pages show it in the venue field at the top. Without it there is no venue field. |
 
-All of them except the address and the session time are secrets. The console does not start if
+All of them except the address, the session time and the name of the organisation are secrets. The console does not start if
 a necessary variable is not set, if there is no tester, or if a name, a code or the session key
 does not agree with §10.2.
 
