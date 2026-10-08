@@ -61,7 +61,7 @@ class ApproveRequest(RequestModel):
     """Body of `POST /items/{id}/approve`: what the approver saw.
 
     Both come from the item as it was shown: the hash of its content, and the version of the
-    event facts (date, venue, price, title) it was shown alongside.
+    event facts (date, venue, price, title, ticket address) it was shown alongside.
     """
 
     content_hash: ContentHash

@@ -20,6 +20,8 @@ ShortText = Annotated[str, StringConstraints(min_length=1, max_length=512)]
 HostEventRef = Annotated[
     str, StringConstraints(min_length=1, max_length=200, pattern=r"^[A-Za-z0-9._~:@-]+$")
 ]
+# A plain web address: `http:` or `https:`, with no white space.
+WebUrl = Annotated[str, StringConstraints(max_length=512, pattern=r"^https?://\S+$")]
 ContentHash = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 
 

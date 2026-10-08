@@ -245,7 +245,7 @@ No table has a column for a recipient's name, address or any other personal data
 | social, X | `text` |
 | social, Instagram | `text`, `poster_sha256` |
 | email | `subject`, `body_html` |
-| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version` |
+| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version`, `facts` (template version 2 and later) |
 | poster (asset, not publishable) | `sha256`, `content_type`, `template_id` |
 
 - **Hash.** `content_hash = sha256(canonical_json(content))`, where canonical JSON is UTF-8,
@@ -255,6 +255,14 @@ No table has a column for a recipient's name, address or any other personal data
   stores the bytes in `blobs`. Items that show the poster carry its `sha256`, so
   their hash covers the image. A new poster version creates a `derived` version of each
   unpublished dependent item, which voids that item's approval (EV-3).
+- **Landing facts.** The landing template writes the date, the venue, the price and the ticket
+  link of the page (§12), so promo-tor copies them from the event into the content: `facts` is
+  an object with `event_date`, `venue`, `price` and `ticket_url`, each the value of the event
+  field or `null`. The hash thus covers what the page shows. promo-tor sets `facts`, never the
+  caller: from the event when the content comes from promo-kit, carried over from the current
+  version on an edit or a proposal. When one of the four changes, each unpublished landing
+  item gets a `derived` version with the new `facts` (§8.1). Content of template version 1
+  has no `facts` key, so its hash is the same as before.
 - **Approval.** The approve call must carry the `content_hash` and the `facts_version` the
   approver saw; every item response gives both. It is rejected with `409` if that is not the
   item's current hash, or not the event's current facts version — so a screen that predates a
@@ -267,8 +275,10 @@ No table has a column for a recipient's name, address or any other personal data
   `draft`. A published item's content cannot be changed (`409`); nor can one that is
   `publishing` or `cancelled`. Saving content identical to the current version creates no
   version and voids nothing. The poster is changed only by regenerating it.
-- **Fact dependency.** The tracked facts are `title`, `eventDate`, `venue`, `price`. Every item
-  defaults to depending on all four (`depends_on`). §19 lists this as a choice to confirm.
+- **Fact dependency.** The tracked facts are `title`, `eventDate`, `venue`, `price` and
+  `ticketUrl`. Every item defaults to depending on all five (`depends_on`). An item made
+  before `ticketUrl` was a tracked fact depends on the first four, until its landing content gets
+  `facts`: from then it depends on each fact that the page shows. §19 lists this as a choice to confirm.
 
 **Channel mappings.** EV-2 is checked on the content the pipeline hands to the adapter. An
 adapter may apply only these fixed, deterministic mappings to it: rendering the landing
@@ -353,8 +363,10 @@ the location, message and type of each error and never echo the request's values
 | `POST /proposals/{id}/accept`, `/reject` | review a proposal (FR-18) | A.7 |
 
 The event object is promo-kit's (`title`, `description`, `imageUrl`, `category`, `eventDate`,
-`venue`, `price`) plus `host_event_ref`. `eventDate` must carry a UTC offset; a naive
-date-time is a `400`. Every date-time in a request or response is ISO 8601 with an offset.
+`venue`, `price`) plus `host_event_ref` and `ticketUrl`. `eventDate` must carry a UTC offset; a
+naive date-time is a `400`. `ticketUrl` is optional: the address where a visitor buys a ticket,
+an `http:` or `https:` URL of at most 512 characters with no white space; another value is a
+`400`. Every date-time in a request or response is ISO 8601 with an offset.
 
 ---
 
@@ -370,7 +382,10 @@ date-time is a `400`. Every date-time in a request or response is ISO 8601 with 
 
 - `updated` — store the new payload. If any tracked fact changed: bump `facts_version`, void
   the approval of every unpublished item whose `depends_on` includes a changed fact, and set it
-  to `needs_reapproval`. If `eventDate` changed, recompute `default` slots (§10.1).
+  to `needs_reapproval`. If `eventDate` changed, recompute `default` slots (§10.1). If a fact
+  that a landing page shows changed (`eventDate`, `venue`, `price`, `ticketUrl`), each
+  unpublished landing item of template version 2 or later first gets a `derived` version with
+  the new `facts` (§5), so the content that staff approve again has the new values.
 - `cancelled` — event and campaign become `cancelled`; every unpublished item becomes
   `cancelled`. A published landing page is replaced with a "cancelled" page (A.3).
 - `sold_out` — event becomes `sold_out`; every `approved` or `scheduled` item becomes `paused`.
@@ -397,7 +412,9 @@ hour; after `Settings.webhook_max_attempts` the row is `failed`.
 promo-kit's contract is in its own `docs/promo-kit-architecture.md` §5.
 
 - `generate(event, options)` → `POST /promokit`. `regenerate(asset, event, tweak_hint)` →
-  `POST /promokit/regenerate`.
+  `POST /promokit/regenerate`. The event that is sent has promo-kit's fields and `ticketUrl`,
+  without `host_event_ref`. promo-kit ignores a field that it does not know, so `ticketUrl`
+  has no effect there until promo-kit uses it for the `offers.url` of the JSON-LD.
 - A per-asset `status: "error"` becomes `asset_status = error` on the items of that asset; the
   campaign is still created (FR-1). An errored asset has no content version until it is
   regenerated or edited.
@@ -562,7 +579,27 @@ class ChannelAdapter(Protocol):
 - **Landing page.** A versioned Jinja2 template renders `meta_title`, `meta_description`, the
   sanitised `body_html`, the poster and the `Event` JSON-LD. `template_version` is part of the
   content, so the approved hash fixes the output: a template file is never edited once a page
-  has been published with it. `body_html` is sanitised with `nh3` against an allow-list of
+  has been published with it. Neither is its style file, nor the code that formats a value for
+  it.
+- **Template versions.** New landing content gets the newest version, at campaign creation and
+  at regeneration. An edit or a proposal keeps the version of the current content, so a page
+  that staff see does not change its template under them.
+  - **Version 1** shows the poster, then `body_html`, in one column.
+  - **Version 2** (FR-8) puts the text on the first screen. On a wide screen (48rem and more)
+    the poster is in a column beside the text and stays in view; on a narrow screen it is
+    above the text, at most 45% of the height of the screen. The text column has, in this
+    order: the `facts` of the content (§5) as a list — the date and time, the venue, the
+    price — then `body_html`, which starts with promo-kit's heading, then the ticket link. The
+    ticket link stays at the bottom edge of the screen while the text is longer than the
+    screen, so it is on the first screen too. A fact that is `null` has no list entry, and a
+    page with no `ticket_url` has no link. The date is written as, for example,
+    `Saturday 1 August 2026, 20:00`: the wall-clock time of the offset that `eventDate`
+    carries, with English names from a table in `hosting/landing.py`, not from the locale of
+    the process. The label of the link is `Get tickets`. The venue and the price are the
+    host's text, unchanged.
+  - The "ended" and "cancelled" pages have a title and one sentence, with no poster and no
+    facts. They keep their version 1 templates.
+- **Sanitising.** `body_html` is sanitised with `nh3` against an allow-list of
   tags, attributes and URL schemes fixed in `hosting/landing.py`; the JSON-LD is written with
   sorted keys and with `<`, `>` and `&` escaped, so it cannot end its `<script>` element. The
   page carries a Content-Security-Policy that allows no script.
@@ -924,8 +961,9 @@ variables, the Neon URLs, key rotation, the setup of R2, Resend, X and Meta, and
 
 These go beyond what the requirements state. Each is built as described unless changed.
 
-1. **Fact dependency is coarse.** Every item depends on all four tracked facts, so any change
-   to title, date, venue or price sends every unpublished item back for re-approval (§5).
+1. **Fact dependency is coarse.** Every item depends on all five tracked facts, so any change
+   to title, date, venue, price or ticket address sends every unpublished item back for
+   re-approval (§5).
 2. **X posts are text only.** The poster is used on Instagram and the landing page, not on X.
 3. **Email has no default slot.** Staff choose a time or publish now (§10.1).
 4. **A late approval never publishes late**, except for items whose slot is "on approval" (§6).
@@ -1137,6 +1175,23 @@ These go beyond what the requirements state. Each is built as described unless c
     campaigns carry its own references.
 62. **The console has its own log configuration** (§20.1). `observability.py` imports `config`
     and the database library, so the console cannot import it.
+63. **The landing template writes the visible facts, in English** (§12; decided in
+    inertialabsxyz/promo-tor#43). promo-tor copies the date, the venue, the price and the
+    ticket address into the landing content (§5), and template version 2 puts them on the first
+    screen. The date format and the `Get tickets` label are fixed English text of the template.
+    Another language is a new template version.
+64. **The heading stays in `body_html`** (§12). promo-kit writes the title as the first heading
+    of the body, and the poster shows it too. The page keeps the text heading: a screen reader,
+    a search engine and a visitor whose image does not load need it. Thus the facts list is
+    above the heading, not below it.
+65. **`ticketUrl` is promo-tor's own event field until promo-kit has it** (§7, §9). The host
+    sends it, and it is a tracked fact. promo-kit's part — the field in its event and the
+    `offers.url` of the JSON-LD — is an issue in its own repository.
+66. **Content of template version 1 stays on version 1 until it is regenerated** (§12). An
+    unpublished page of an older campaign keeps its look through edits and proposals. Staff
+    get version 2 for it with a regeneration of the landing asset.
+67. **The "ended" and "cancelled" pages keep their first look** (§12). They have no poster and
+    no facts, so the new layout gives them nothing.
 
 ---
 
@@ -1196,7 +1251,7 @@ console has every function that a full campaign needs, and plain pages are suffi
 | Connections: status, connect email, connect X or Instagram, disconnect | `GET /connections`, `PUT /connections/email`, `POST /connections/{channel}/oauth/start`, `DELETE /connections/{channel}` |
 | Proposals: list, accept, reject | `GET /campaigns/{id}/proposals`, `POST /proposals/{id}/accept`, `/reject` |
 
-- **Manual event entry.** The form has promo-kit's event fields (§7). The console makes the
+- **Manual event entry.** The form has the event fields of §7. The console makes the
   `host_event_ref` from the title and a short random part, with only the characters that §7
   permits; the tester does not type it (§19 item 61). `eventDate` is
   typed as a local date and time with a time zone, and sent with its UTC offset.
@@ -1205,8 +1260,10 @@ console has every function that a full campaign needs, and plain pages are suffi
   again to fill them in: that would approve content that the tester did not see (D2).
   A `409` is shown as "the content changed, look again", with the current content.
 - **Landing preview.** The console composes the preview of a landing item itself: the poster
-  from its own poster route, then `body_html` in a frame that runs no script, in the order of
-  the published page (§12). It does not render the page template, and the api has no preview
+  from its own poster route, then the `facts` of the content when it has them, then
+  `body_html` in a frame that runs no script, then the ticket address, in the order of the
+  published page (§12). The facts are shown as the content holds them, not in the format of
+  the template. It does not render the page template, and the api has no preview
   call (EV-15). The page says that it is a preview of the structure, and, after the item is
   published, it has a link to the published page.
 - **Accepting a proposal.** The same rule applies: the accept form carries the

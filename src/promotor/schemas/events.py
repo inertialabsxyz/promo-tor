@@ -10,6 +10,7 @@ from promotor.schemas.common import (
     RequestModel,
     ResponseModel,
     ShortText,
+    WebUrl,
 )
 from promotor.schemas.enums import EventChangeType, EventStatus
 
@@ -20,7 +21,8 @@ _DeliveryId = Annotated[str, StringConstraints(min_length=1, max_length=200)]
 
 
 class EventIn(RequestModel):
-    """promo-kit's event fields plus the host's reference. The names are promo-kit's."""
+    """promo-kit's event fields plus the host's reference and the ticket address. The names are
+    promo-kit's."""
 
     host_event_ref: HostEventRef
     title: _Title
@@ -31,6 +33,8 @@ class EventIn(RequestModel):
     eventDate: AwareDatetimeField | None = None
     venue: ShortText | None = None
     price: ShortText | None = None
+    # Where a visitor buys a ticket: the landing page links to it (architecture §12).
+    ticketUrl: WebUrl | None = None
 
     def payload(self) -> dict[str, Any]:
         """The JSON form stored in `events.payload` and sent to promo-kit."""

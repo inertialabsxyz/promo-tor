@@ -46,7 +46,7 @@ async def test_create_campaign_stores_the_promo_kit_as_draft_items(
         assert item["origin"] == "kit"
         assert item["version_no"] == 1
         assert item["approval"] is None
-        assert item["depends_on"] == ["title", "eventDate", "venue", "price"]
+        assert item["depends_on"] == ["title", "eventDate", "venue", "price", "ticketUrl"]
         assert item["content_hash"] == hashing.content_hash(item["content"])
 
     # promo-kit was asked once, for the enabled platforms, with its own event fields only.
@@ -82,9 +82,17 @@ async def test_item_content_has_the_shape_for_its_kind(
         "json_ld",
         "poster_sha256",
         "template_version",
+        "facts",
     }
     assert landing["poster_sha256"] == poster_sha
-    assert landing["template_version"] == "1"
+    assert landing["template_version"] == "2"
+    # The facts that the page shows are copied from the event, so the hash covers them (D2).
+    assert landing["facts"] == {
+        "event_date": "2026-12-01T19:30:00+01:00",
+        "venue": "The Courtyard",
+        "price": "€12",
+        "ticket_url": "https://host.test/tickets/evt-1001",
+    }
 
 
 async def test_poster_bytes_are_stored_by_hash(

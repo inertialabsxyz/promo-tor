@@ -84,7 +84,7 @@ Phase A: the ticket system hosts the review/approval UI and is promo-tor's only 
 *Changed on 2026-10-06 (D11):* Phase A was built as the API alone. A test console is built in promo-tor first; the ticket system builds the staff screen after it. The three rules above still hold, and they are what makes D11 possible.
 
 **D4 — The host remains the source of truth for event facts.**
-Approved content is only correct while the facts it was generated from still hold. The host notifies promo-tor of event changes (date/time, venue, price, title), cancellation and sell-out. A change to a fact voids the approval of every unpublished item that depends on it and removes it from the schedule until re-approved.
+Approved content is only correct while the facts it was generated from still hold. The host notifies promo-tor of event changes (date/time, venue, price, title, ticket address), cancellation and sell-out. A change to a fact voids the approval of every unpublished item that depends on it and removes it from the schedule until re-approved.
 
 **D5 — The email audience stays with the host and the email provider.**
 The host syncs its consented mailing list to the email provider; promo-tor sends a campaign to a **provider list/audience ID**. promo-tor never receives or stores recipient personal data. Unsubscribe handling is the provider's: promo-kit's unsubscribe placeholder is mapped to the provider's unsubscribe merge tag.
@@ -122,7 +122,7 @@ D3 says that the ticket system hosts the review screen. That stays true for the 
 
 ## 5. Functional requirements
 
-**FR-1 — Create a campaign.** Given an event (the same fields promo-kit accepts, plus a host event reference), promo-tor requests a promo kit from promo-kit and stores it as a campaign in draft. promo-kit's per-asset errors are preserved as per-asset status; a campaign is created even if some assets failed.
+**FR-1 — Create a campaign.** Given an event (the same fields promo-kit accepts, plus a host event reference and an optional ticket address, the web address where a visitor buys a ticket), promo-tor requests a promo kit from promo-kit and stores it as a campaign in draft. promo-kit's per-asset errors are preserved as per-asset status; a campaign is created even if some assets failed.
 
 **FR-2 — Edit and regenerate.** Any asset, and any individual social variant, can be edited. A single asset can be regenerated with an optional steering hint by calling promo-kit's regenerate endpoint. Every edit and regeneration creates a new content version; prior versions are retained.
 
@@ -140,7 +140,7 @@ Already-published items are never edited or deleted automatically; the host is n
 
 **FR-7 — Connect channels.** An organisation connects each channel once via the platform's OAuth flow (Instagram, X) or an API key (email provider). Connections request the read scopes needed for post metrics (FR-15) alongside publishing scopes. Tokens are stored encrypted, refreshed automatically, and can be disconnected. An expired or revoked connection fails the affected items with a clear status rather than silently dropping them.
 
-**FR-8 — Landing page hosting.** An approved landing page is rendered to static HTML (including the `Event` JSON-LD) and published to a public URL. It expires a configurable period after the event, after which it is removed or replaced with an "event has ended" page.
+**FR-8 — Landing page hosting.** An approved landing page is rendered to static HTML (including the `Event` JSON-LD) and published to a public URL. The visible text of the page shows the date, the venue and the price of the event and a link to its ticket address, when the event has them. A visitor sees these, and the heading, on the first screen: the poster does not fill it. These facts come from the event (D4) and are part of the content that staff approve (D2). It expires a configurable period after the event, after which it is removed or replaced with an "event has ended" page.
 
 **FR-9 — Poster hosting.** Posters are published to the public asset store. A JPEG derivative is produced for channels that require it (Instagram accepts JPEG only).
 

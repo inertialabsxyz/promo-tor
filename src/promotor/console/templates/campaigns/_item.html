@@ -25,16 +25,28 @@
 {{ html_source(html) }}
 {%- endmacro %}
 
-{#- A landing page in the order of the published page: the poster, then the text. The console
-    composes this preview: it does not render the page template (EV-15). The poster is not in
+{#- A landing page in the order of the published page: the poster, the facts, the text, then the
+    ticket address. The console composes this preview: it does not render the page template (EV-15). The poster is not in
     the frame, because the frame has no origin and thus sends no session cookie: the poster
     route would refuse it. Only a web address is a link, as in the item state. -#}
 {% macro landing_preview(item) -%}
 {% set content = item.content %}
-<p class="hint preview-note">This is a preview of the structure: the poster, then the text. It does not have the styles of the published page. The published page is the exact result.{% if item.published_url and item.published_url.startswith(("https://", "http://")) %} <a class="published-page" href="{{ item.published_url }}" rel="noreferrer">Open the published page</a>{% endif %}</p>
+<p class="hint preview-note">This is a preview of the structure: the poster, then the text{% if content.facts %} with the facts of the event{% endif %}. It does not have the styles of the published page. The published page is the exact result.{% if item.published_url and item.published_url.startswith(("https://", "http://")) %} <a class="published-page" href="{{ item.published_url }}" rel="noreferrer">Open the published page</a>{% endif %}</p>
 <div class="landing-preview">
   {% if content.poster_sha256 %}<img class="landing-preview-poster" src="{{ urls.poster(content.poster_sha256) }}" alt="{{ content.meta_title }}" />{% endif %}
+  {% if content.facts %}
+  <dl class="facts landing-preview-facts">
+    <dt>date</dt><dd>{{ content.facts.event_date or "" }}</dd>
+    <dt>venue</dt><dd>{{ content.facts.venue or "" }}</dd>
+    <dt>price</dt><dd>{{ content.facts.price or "" }}</dd>
+  </dl>
+  {% endif %}
   <iframe class="rendered-html" sandbox srcdoc="{{ content.body_html }}" title="The text of the landing page"></iframe>
+  {% if content.facts %}
+  <dl class="facts landing-preview-facts">
+    <dt>ticket address</dt><dd>{{ content.facts.ticket_url or "" }}</dd>
+  </dl>
+  {% endif %}
 </div>
 {{ html_source(content.body_html) }}
 {%- endmacro %}

@@ -1,8 +1,10 @@
 """Landing page rendering (architecture §12; FR-8)."""
 
+import hashlib
 import json
 import re
 import unicodedata
+from importlib import resources
 from typing import Any
 
 import pytest
@@ -219,3 +221,142 @@ def test_the_ended_and_cancelled_pages_name_the_event_and_nothing_else(
     assert '<meta name="robots" content="noindex">' in html
     assert "<script" not in html and "Courtyard" not in html
     assert render({"title": "Jazz <Night>"}) == html
+
+
+# --- Template version 2: the text on the first screen, the facts and the ticket link ---------
+
+FACTS = {
+    "event_date": "2026-08-01T20:00:00+02:00",
+    "venue": "The Courtyard",
+    "price": "€15",
+    "ticket_url": "https://host.test/tickets/1001",
+}
+
+
+def _content_v2(**changes: Any) -> dict[str, Any]:
+    return _content(**{"template_version": "2", "facts": dict(FACTS), **changes})
+
+
+def test_new_content_gets_template_version_2() -> None:
+    assert landing.TEMPLATE_VERSION == "2"
+
+
+def test_version_2_shows_the_facts_then_the_body_then_the_ticket_link() -> None:
+    html = landing.render_landing(_content_v2(), poster_url=POSTER_URL)
+    date = (
+        '<li><time datetime="2026-08-01T20:00:00+02:00">Saturday 1 August 2026, 20:00</time></li>'
+    )
+    link = '<p class="tickets"><a href="https://host.test/tickets/1001">Get tickets</a></p>'
+    for part in (date, "<li>The Courtyard</li>", "<li>€15</li>", link):
+        assert html.count(part) == 1
+    order = [date, "<li>The Courtyard</li>", "<li>€15</li>", "<h1>Midsummer Jazz Night</h1>", link]
+    assert sorted(order, key=html.index) == order
+    # The poster is beside the text on a wide screen, and does not fill a narrow one.
+    assert f'<div class="poster"><img src="{POSTER_URL}" alt="Midsummer Jazz Night"></div>' in html
+    assert '<main class="with-poster">' in html
+    assert "grid-template-columns" in html and "max-height:45vh" in html
+    assert _json_ld(html) == _content()["json_ld"]
+
+
+def test_version_2_without_a_poster_has_one_column() -> None:
+    html = landing.render_landing(_content_v2(poster_sha256=None), poster_url=None)
+    assert "<img" not in html and "<main>" in html
+
+
+@pytest.mark.parametrize("missing", sorted(FACTS))
+def test_version_2_leaves_out_a_fact_that_the_event_does_not_have(missing: str) -> None:
+    html = landing.render_landing(_content_v2(facts={**FACTS, missing: None}), poster_url=None)
+    assert html.count("<li>") == (3 if missing == "ticket_url" else 2)
+    assert ("Get tickets" in html) is (missing != "ticket_url")
+
+
+def test_version_2_with_no_facts_has_no_list_and_no_link() -> None:
+    html = landing.render_landing(_content_v2(facts=dict.fromkeys(FACTS)), poster_url=None)
+    assert "<ul" not in html and "<time" not in html and "Get tickets" not in html
+    assert "<h1>Midsummer Jazz Night</h1>" in html
+
+
+def test_version_2_escapes_the_facts() -> None:
+    facts = {
+        **FACTS,
+        "venue": "<script>alert(1)</script>",
+        "price": '"><img src=x onerror=steal()>',
+        "ticket_url": 'https://host.test/t?a=1&b="><script>alert(2)</script>',
+    }
+    html = landing.render_landing(_content_v2(facts=facts), poster_url=None)
+    assert "<script>alert" not in html and "<img src=x" not in html
+    assert "<li>&lt;script&gt;alert(1)&lt;/script&gt;</li>" in html
+    assert re.findall(r"<script[^>]*>", html) == ['<script type="application/ld+json">']
+    assert 'href="https://host.test/t?a=1&amp;b=&#34;&gt;&lt;script&gt;' in html
+
+
+def test_version_2_forbids_scripts_with_a_content_security_policy() -> None:
+    html = landing.render_landing(_content_v2(), poster_url=None)
+    assert "Content-Security-Policy" in html and "default-src 'none'" in html
+
+
+def test_the_same_version_2_content_always_renders_the_same_bytes() -> None:
+    first = landing.render_landing(_content_v2(), poster_url=POSTER_URL)
+    reordered = dict(reversed(list(_content_v2().items())))
+    reordered["facts"] = dict(reversed(list(FACTS.items())))
+    assert landing.render_landing(reordered, poster_url=POSTER_URL) == first
+    assert first != landing.render_landing(
+        _content_v2(facts={**FACTS, "price": "€16"}), poster_url=POSTER_URL
+    )
+
+
+@pytest.mark.parametrize(
+    ("event_date", "text"),
+    [
+        ("2026-08-01T20:00:00+02:00", "Saturday 1 August 2026, 20:00"),
+        # The wall-clock time of the offset that the date carries, not UTC.
+        ("2026-12-31T23:30:00-05:00", "Thursday 31 December 2026, 23:30"),
+        ("2027-01-04T09:05:00Z", "Monday 4 January 2027, 09:05"),
+    ],
+)
+def test_event_date_text(event_date: str, text: str) -> None:
+    assert landing.event_date_text(event_date) == text
+
+
+def test_the_date_text_does_not_follow_the_locale_of_the_process() -> None:
+    import locale
+
+    before = locale.setlocale(locale.LC_TIME)
+    try:
+        try:
+            locale.setlocale(locale.LC_TIME, "es_ES.UTF-8")
+        except locale.Error:
+            pytest.skip("this system has no Spanish locale")
+        assert landing.event_date_text(FACTS["event_date"]) == "Saturday 1 August 2026, 20:00"
+    finally:
+        locale.setlocale(locale.LC_TIME, before)
+
+
+def test_facts_of_an_event_are_the_four_that_the_page_shows() -> None:
+    event = {
+        "title": "Jazz",
+        "eventDate": "2026-08-01T20:00:00+02:00",
+        "venue": "The Courtyard",
+        "ticketUrl": "https://host.test/tickets/1001",
+    }
+    assert landing.facts_of(event) == {**FACTS, "price": None}
+
+
+def test_version_1_still_renders_as_it_did() -> None:
+    # A page that was published with version 1 must reconcile with the same bytes (EV-6).
+    html = landing.render_landing(_content(), poster_url=POSTER_URL)
+    assert '<main>\n<img class="poster"' in html
+    assert "<ul" not in html and "Get tickets" not in html
+
+
+@pytest.mark.parametrize(
+    ("name", "sha256"),
+    [
+        ("landing_v1.html.j2", "000e9e9461c8c844305b1d4cdcf64f113a00a1340924de83ebb199c4e1786579"),
+        ("_page_v1.css.j2", "24b31c08dcc6f9952b44a4764f1b8cc33169b71fde924c84245556554cf08e07"),
+    ],
+)
+def test_a_template_that_pages_were_published_with_is_never_edited(name: str, sha256: str) -> None:
+    # Pages are live with version 1 (architecture §12). A change to the page is a new version.
+    template = resources.files("promotor.hosting") / "templates" / name
+    assert hashlib.sha256(template.read_bytes()).hexdigest() == sha256

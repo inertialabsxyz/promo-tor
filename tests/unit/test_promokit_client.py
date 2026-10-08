@@ -278,3 +278,15 @@ async def test_the_fake_refuses_a_missing_or_wrong_key_as_promokit_does(
         response = await http.post(fake.BASE_URL + "/promokit", json=body, headers=headers)
         assert response.status_code == 401
         assert response.json() == {"detail": "Invalid or missing API key"}
+
+
+async def test_the_ticket_address_is_sent_with_the_event(
+    client: PromoKitClient, promokit: FakePromoKit
+) -> None:
+    # promo-kit ignores a field it does not know (architecture §9), and the fake does as it does.
+    event = {**EVENT, "ticketUrl": "https://host.test/tickets/1"}
+    await client.generate(event, platforms=["x"])
+    await client.regenerate(AssetName.LANDING, event)
+    assert [body["event"]["ticketUrl"] for _, body in promokit.requests] == [
+        "https://host.test/tickets/1"
+    ] * 2

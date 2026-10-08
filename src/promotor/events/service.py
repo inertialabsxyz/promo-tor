@@ -49,7 +49,7 @@ class ChangeResult:
 
 
 def changed_facts(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
-    """The tracked facts (title, eventDate, venue, price) that differ between two payloads."""
+    """The tracked facts (architecture §5) that differ between two payloads."""
     return [fact for fact in TRACKED_FACTS if old.get(fact) != new.get(fact)]
 
 
@@ -211,6 +211,14 @@ async def apply_update(
             },
             now=now,
         )
+    await session.flush()
+    # Imported here, not at the top of the module: `campaigns.service` imports this module.
+    from promotor.campaigns import service as campaign_service
+
+    # After the approvals are voided as a fact change, and not before: the new version would
+    # void them as an edit.
+    for item in await campaign_service.derive_for_changed_facts(rt, session, event, actor):
+        lifecycle.mark_needs_reapproval(item)
     await session.flush()
     if "eventDate" in changed:
         await scheduler.recompute_default_slots(rt, session, event.id)

@@ -46,6 +46,7 @@ async def test_the_page_marks_both_forms_as_test_tools_and_shows_the_current_eve
     assert form.fields["description"] == event["description"]
     assert form.fields["eventDate"] == event["eventDate"]
     assert form.fields["venue"] == "The Courtyard" and form.fields["price"] == "€12"
+    assert form.fields["ticketUrl"] == event["ticketUrl"] == "https://host.test/tickets/evt-1001"
     sales = await read_form(page, urls.standin_sales(campaign["id"]))
     assert {"tickets_sold", "capacity"} <= set(sales.fields)
 

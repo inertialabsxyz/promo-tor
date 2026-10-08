@@ -21,6 +21,7 @@
       <dt>date</dt><dd>{% if campaign.event.eventDate %}<span class="event-date">{{ when(campaign.event.eventDate) }}</span>{% else %}<span class="empty">no date</span>{% endif %}</dd>
       <dt>venue</dt><dd>{{ campaign.event.venue or "" }}</dd>
       <dt>price</dt><dd>{{ campaign.event.price or "" }}</dd>
+      <dt>ticket address</dt><dd>{{ campaign.event.ticketUrl or "" }}</dd>
       <dt>category</dt><dd>{{ campaign.event.category or "" }}</dd>
       <dt>image</dt><dd>{{ campaign.event.imageUrl or "" }}</dd>
       <dt>description</dt><dd class="content-text">{{ campaign.event.description or "" }}</dd>

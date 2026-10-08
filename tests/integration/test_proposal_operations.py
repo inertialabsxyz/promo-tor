@@ -41,7 +41,7 @@ async def test_add_item_creates_a_draft_item_with_origin_proposal(
     assert added["variant"] == "extra"
     assert added["status"] == "draft"
     assert added["replaces_item_id"] == replaced["id"]
-    assert added["depends_on"] == ["title", "eventDate", "venue", "price"]
+    assert added["depends_on"] == ["title", "eventDate", "venue", "price", "ticketUrl"]
     assert added["content_hash"] == hashing.content_hash({"text": "Sold out — join the waitlist"})
     versions = (await client.get(f"/v1/items/{item.id}/versions", headers=org.headers)).json()[
         "versions"
