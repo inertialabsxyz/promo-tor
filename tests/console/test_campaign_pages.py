@@ -328,7 +328,8 @@ def test_the_landing_preview_shows_the_facts_in_the_order_of_the_published_page(
     )
     shown = _landing_shown(facts=facts)
     order = [
-        "<dd>2026-12-01T19:30:00+01:00</dd>",
+        # A date for people, not the value of the api.
+        '<dd><time datetime="2026-12-01T19:30:00+01:00">Tuesday 1 December 2026, 19:30</time></dd>',
         "<dd>The &lt;Courtyard&gt;</dd>",
         "<dd>€12</dd>",
         '<iframe class="rendered-html" sandbox',
@@ -902,7 +903,7 @@ async def test_an_item_is_paused_resumed_and_cancelled(
     resumed = await submit(page, urls.item_resume(campaign["id"], post["id"]))
     assert api_calls.lines()[-1] == f"POST /v1/items/{post['id']}/resume"
     page = await _after(console, resumed)
-    assert "The item is scheduled again." in page.text
+    assert "The item is not paused now. Status: Approved and planned." in page.text
     assert 'data-status="scheduled"' in _card(page, post)
 
     cancelled = await submit(page, urls.item_cancel(campaign["id"], post["id"]))

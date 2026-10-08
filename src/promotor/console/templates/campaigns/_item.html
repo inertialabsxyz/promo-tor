@@ -41,7 +41,7 @@
   {% if content.poster_sha256 %}<img class="landing-preview-poster" src="{{ urls.poster(content.poster_sha256) }}" alt="{{ content.meta_title }}" />{% endif %}
   {% if content.facts %}
   <dl class="facts landing-preview-facts">
-    <dt>Date</dt><dd>{{ content.facts.event_date or "" }}</dd>
+    <dt>Date</dt><dd>{% if content.facts.event_date %}{{ date(content.facts.event_date) }}{% endif %}</dd>
     <dt>Venue</dt><dd>{{ content.facts.venue or "" }}</dd>
     <dt>Price</dt><dd>{{ content.facts.price or "" }}</dd>
   </dl>

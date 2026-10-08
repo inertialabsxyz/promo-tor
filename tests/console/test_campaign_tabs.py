@@ -166,7 +166,7 @@ async def test_an_action_goes_back_to_the_tab_that_its_form_was_on(
         (urls.item_approve, {}, "The item is approved."),
         (urls.item_schedule, {"scheduled_at": "2026-11-20T10:00"}, "The planned time is"),
         (urls.item_pause, {}, "The item is paused."),
-        (urls.item_resume, {}, "again."),
+        (urls.item_resume, {}, "not paused now."),
         (urls.item_publish_now, {}, "The item is due now."),
     ]
     for action, data, message in steps:

@@ -609,7 +609,10 @@ async def resume_item(request: Request, campaign_id: uuid.UUID, item_id: uuid.UU
         item = await api(request).resume_item(item_id)
     except ApiError as exc:
         return await _refused(request, campaign_id, exc, tab=_form_tab(form))
-    return redirect(_back(campaign_id, form, item), message=f"The item is {item.status} again.")
+    status = display.status_words("item", item.status)[0]
+    return redirect(
+        _back(campaign_id, form, item), message=f"The item is not paused now. Status: {status}."
+    )
 
 
 @router.post(urls.ITEM_CANCEL, response_class=HTMLResponse)
