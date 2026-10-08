@@ -3,6 +3,7 @@
 Rendering is a pure function of the content and the poster's URL: the same content always gives
 the same bytes, so the hash staff approved fixes what is published (D2). A template file is never
 edited once a page has been published with it — a change to the page is a new template version.
+The same holds for a style file and for the code that formats a value for a template.
 """
 
 import json
@@ -10,6 +11,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Mapping
+from datetime import datetime
 from html.parser import HTMLParser
 from typing import Any
 
@@ -21,9 +23,9 @@ from promotor import hashing
 
 # Part of a landing item's content, so the approved hash fixes the rendered output (§12).
 # Campaign creation stamps new landing content with this value.
-TEMPLATE_VERSION = "1"
+TEMPLATE_VERSION = "2"
 
-TEMPLATES: dict[str, str] = {"1": "landing_v1.html.j2"}
+TEMPLATES: dict[str, str] = {"1": "landing_v1.html.j2", "2": "landing_v2.html.j2"}
 ENDED_TEMPLATE = "ended_v1.html.j2"
 CANCELLED_TEMPLATE = "cancelled_v1.html.j2"
 
@@ -50,6 +52,23 @@ ALLOWED_ATTRIBUTES: dict[str, frozenset[str]] = {
 }
 ALLOWED_URL_SCHEMES: frozenset[str] = frozenset({"http", "https", "mailto", "tel"})
 _LINK_REL = "noopener noreferrer"
+
+# The event fields that a page shows from template version 2, by their name in the `facts` of
+# the content (architecture §5).
+FACT_FIELDS: dict[str, str] = {
+    "event_date": "eventDate",
+    "venue": "venue",
+    "price": "price",
+    "ticket_url": "ticketUrl",
+}
+
+# English names, from here and not from the locale of the process: the approved hash fixes the
+# output (§12).
+_WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+_MONTHS = (
+    "January", "February", "March", "April", "May", "June", "July", "August", "September",
+    "October", "November", "December",
+)  # fmt: skip
 
 _SLUG_MAX_LENGTH = 60
 _SHORT_ID_LENGTH = 8
@@ -128,6 +147,18 @@ def is_event_json_ld(json_ld: Any) -> bool:
     return kind == "Event" or (isinstance(kind, list) and "Event" in kind)
 
 
+def facts_of(event: Mapping[str, Any]) -> dict[str, Any]:
+    """The `facts` of new landing content: what the page shows of this event payload."""
+    return {name: event.get(field) for name, field in FACT_FIELDS.items()}
+
+
+def event_date_text(event_date: str) -> str:
+    """`2026-08-01T20:00:00+02:00` as `Saturday 1 August 2026, 20:00`: the wall-clock time of the
+    offset that the date carries."""
+    at = datetime.fromisoformat(event_date)
+    return f"{_WEEKDAYS[at.weekday()]} {at.day} {_MONTHS[at.month - 1]} {at.year}, {at:%H:%M}"
+
+
 def render_landing(content: Mapping[str, Any], *, poster_url: str | None) -> str:
     """Render landing content to static HTML with the template named by `template_version`."""
     # Content that hashes the same renders the same: the hash is over NFC-normalised strings.
@@ -144,7 +175,20 @@ def render_landing(content: Mapping[str, Any], *, poster_url: str | None) -> str
         body_html=Markup(sanitise_body(content["body_html"])),
         json_ld=Markup(json_ld_script(content["json_ld"])),
         poster_url=poster_url,
+        # Template version 1 shows no facts, and its content has none.
+        facts=_shown_facts(content.get("facts") or {}),
     )
+
+
+def _shown_facts(facts: Mapping[str, Any]) -> dict[str, Any]:
+    event_date = facts.get("event_date")
+    return {
+        "event_date": event_date,
+        "event_date_text": event_date_text(event_date) if event_date else None,
+        "venue": facts.get("venue"),
+        "price": facts.get("price"),
+        "ticket_url": facts.get("ticket_url"),
+    }
 
 
 def render_ended(event: Mapping[str, Any]) -> str:

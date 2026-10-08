@@ -34,6 +34,7 @@ TYPED_EVENT = {
     "time_zone": "Europe/Madrid",
     "venue": "The Courtyard",
     "price": "€12",
+    "ticketUrl": "https://host.test/tickets/console-jazz",
     "category": "music",
     "imageUrl": "https://host.test/images/jazz.jpg",
     "email_list_id": "aud_123",
@@ -138,6 +139,7 @@ async def test_a_campaign_is_made_from_the_form(
         "price": "€12",
         "category": "music",
     }
+    assert event["ticketUrl"] == "https://host.test/tickets/console-jazz"
     assert body["email_list_id"] == "aud_123"
     assert set(event) == {*EVENT_FIELDS, "host_event_ref"}
 
@@ -277,7 +279,7 @@ def _landing_shown(**changes: Any) -> str:
     content = {
         "meta_title": "Jazz", "meta_description": "An evening", "template_version": "v1",
         "body_html": "<p>Come to the courtyard.</p>", "json_ld": {"@type": "Event"},
-        "poster_sha256": None,
+        "poster_sha256": None, "facts": None,
     }  # fmt: skip
     item = {"kind": "landing", "content_hash": "a" * 64, "published_url": None}
     content.update({name: changes.pop(name) for name in list(changes) if name in content})
@@ -286,6 +288,27 @@ def _landing_shown(**changes: Any) -> str:
         item=SimpleNamespace(**item, content=SimpleNamespace(**content)), urls=urls
     )
     return shown
+
+
+def test_the_landing_preview_shows_the_facts_in_the_order_of_the_published_page() -> None:
+    facts = SimpleNamespace(
+        event_date="2026-12-01T19:30:00+01:00",
+        venue="The <Courtyard>",
+        price="€12",
+        ticket_url="https://host.test/tickets/1",
+    )
+    shown = _landing_shown(facts=facts)
+    order = [
+        "<dd>2026-12-01T19:30:00+01:00</dd>",
+        "<dd>The &lt;Courtyard&gt;</dd>",
+        "<dd>€12</dd>",
+        '<iframe class="rendered-html" sandbox',
+        "<dd>https://host.test/tickets/1</dd>",
+    ]
+    assert sorted(order, key=shown.index) == order
+    assert "with the facts of the event" in shown
+    # A page of template version 1 has no facts, and the preview shows none.
+    assert "landing-preview-facts" not in _landing_shown()
 
 
 def test_a_landing_item_with_no_poster_shows_the_text_only() -> None:

@@ -121,10 +121,10 @@ async def _stored_content(
 ) -> dict[str, Any]:
     """Proposed or staff-edited content, in the form the item would store it.
 
-    The caller gives what staff may edit (`schemas/content.py`). `poster_sha256` and
-    `template_version` are set here, never by the caller: carried over from `carry` — the
-    target's current content, or on accept the proposed content staff were shown — or, for a
-    new post with nothing to carry from, taken from the campaign's poster.
+    The caller gives what staff may edit (`schemas/content.py`). `poster_sha256`,
+    `template_version` and `facts` are set here, never by the caller: carried over from `carry`
+    — the target's current content, or on accept the proposed content staff were shown — or,
+    for a new post with nothing to carry from, taken from the campaign's poster.
     """
     model = edit_model(kind, platform)
     if model is None:
@@ -150,6 +150,8 @@ async def _stored_content(
         if carry is None:
             raise Conflict("no_content", "the landing page has no content to rewrite")
         edited["template_version"] = carry["template_version"]
+        if "facts" in carry:
+            edited["facts"] = carry["facts"]
     return campaigns.validate_content(kind, platform, edited)
 
 
@@ -180,6 +182,7 @@ def _proposed_content(proposal: Proposal) -> dict[str, Any]:
     content = dict(proposal.proposed_content or {})
     content.pop("poster_sha256", None)
     content.pop("template_version", None)
+    content.pop("facts", None)
     return content
 
 

@@ -36,9 +36,11 @@ from promotor.schemas.enums import AssetName
 
 router = APIRouter()
 
-# The event fields of architecture §7, with promo-kit's names. The console makes the
+# The event fields of architecture §7, with the names of the API. The console makes the
 # `host_event_ref` (§19 item 61).
-EVENT_FIELDS = ("title", "description", "imageUrl", "category", "eventDate", "venue", "price")
+EVENT_FIELDS = (
+    "title", "description", "imageUrl", "category", "eventDate", "venue", "price", "ticketUrl",
+)  # fmt: skip
 TIME_ZONE_FIELD = "time_zone"
 # Every field that the new campaign form can send. Another field is refused (EV-10).
 NEW_CAMPAIGN_FIELDS = frozenset({*EVENT_FIELDS, TIME_ZONE_FIELD, "email_list_id", FORM_TOKEN_FIELD})
@@ -270,6 +272,7 @@ async def create_campaign(request: Request) -> Response:
             eventDate=_aware(form, "eventDate"),
             venue=values["venue"] or None,
             price=values["price"] or None,
+            ticketUrl=values["ticketUrl"] or None,
         )
         body = CampaignCreateRequest(event=event, email_list_id=values["email_list_id"] or None)
         campaign = await api(request).create_campaign(body)

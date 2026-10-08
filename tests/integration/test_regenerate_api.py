@@ -1,5 +1,6 @@
 """Regenerating an asset through promo-kit (FR-2; architecture §7, §9)."""
 
+import uuid
 from typing import Any
 
 import httpx
@@ -7,7 +8,11 @@ from tests.fakes.promokit import FakePromoKit
 from tests.helpers import Org, approve, find_item, force_published, get_item
 
 from promotor import hashing
+from promotor.campaigns import service as campaigns
+from promotor.db.models import CampaignItem
+from promotor.db.session import session_scope
 from promotor.runtime import Runtime
+from promotor.schemas.enums import VersionSource
 
 
 async def _regenerate(
@@ -173,3 +178,80 @@ async def test_unknown_asset_is_a_400(
     client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
 ) -> None:
     assert (await _regenerate(client, org, campaign, "video")).status_code == 400
+
+
+async def _with_template_version_1(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, landing: dict[str, Any]
+) -> dict[str, Any]:
+    """The landing item with content as it was stored before template version 2."""
+    content = {k: v for k, v in landing["content"].items() if k != "facts"}
+    async with session_scope(rt.sessionmaker) as session:
+        item = await session.get_one(CampaignItem, uuid.UUID(landing["id"]))
+        await campaigns.add_version(
+            rt,
+            session,
+            item,
+            {**content, "template_version": "1"},
+            source=VersionSource.GENERATED,
+            created_by=None,
+        )
+    return await get_item(client, org, landing["id"])
+
+
+async def test_regenerated_landing_content_has_the_newest_template_and_the_facts(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any]
+) -> None:
+    old = await _with_template_version_1(client, org, rt, find_item(campaign, "landing"))
+    assert old["content"]["template_version"] == "1" and "facts" not in old["content"]
+
+    response = await _regenerate(client, org, campaign, "landing")
+    assert response.status_code == 200
+    content = find_item(response.json(), "landing")["content"]
+    assert content["template_version"] == "2"
+    assert content["facts"] == {
+        "event_date": "2026-12-01T19:30:00+01:00",
+        "venue": "The Courtyard",
+        "price": "€12",
+        "ticket_url": "https://host.test/tickets/evt-1001",
+    }
+
+
+async def test_an_edit_keeps_template_version_1_and_adds_no_facts(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any]
+) -> None:
+    old = await _with_template_version_1(client, org, rt, find_item(campaign, "landing"))
+    edit = {
+        name: old["content"][name]
+        for name in ("meta_title", "meta_description", "body_html", "json_ld")
+    }
+    url = f"/v1/items/{old['id']}/content"
+
+    # The same content is no change: the stored form of version 1 is what it always was.
+    same = await client.put(url, json={"content": edit}, headers=org.headers)
+    assert same.status_code == 200
+    assert (same.json()["version_no"], same.json()["content_hash"]) == (
+        old["version_no"],
+        old["content_hash"],
+    )
+
+    changed = await client.put(
+        url, json={"content": {**edit, "meta_title": "New"}}, headers=org.headers
+    )
+    assert changed.json()["content"] == {**old["content"], "meta_title": "New"}
+
+
+async def test_a_fact_change_gives_a_page_of_template_version_1_no_new_version(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+) -> None:
+    old = await _with_template_version_1(client, org, rt, find_item(campaign, "landing"))
+    # A new campaign for the same event with a new price is a fact change (architecture §9).
+    response = await client.post(
+        "/v1/campaigns", json={"event": {**event, "price": "€15"}}, headers=org.headers
+    )
+    assert response.status_code == 201
+    after = await get_item(client, org, old["id"])
+    assert (after["status"], after["content_hash"]) == ("needs_reapproval", old["content_hash"])

@@ -7,8 +7,15 @@ the API boundary and whenever a version is created; the stored form is `model_du
 from collections.abc import Mapping
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    SerializerFunctionWrapHandler,
+    StringConstraints,
+    model_serializer,
+)
 
+from promotor.schemas.common import AwareDatetimeField, WebUrl
 from promotor.schemas.enums import ItemKind, Platform
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -36,6 +43,15 @@ class EmailContent(_Content):
     body_html: _Html
 
 
+class LandingFacts(_Content):
+    """The event facts that the landing template writes (architecture §5, §12)."""
+
+    event_date: AwareDatetimeField | None = None
+    venue: _Line | None = None
+    price: _Line | None = None
+    ticket_url: WebUrl | None = None
+
+
 class LandingContent(_Content):
     meta_title: _Line
     meta_description: _Line
@@ -43,6 +59,17 @@ class LandingContent(_Content):
     json_ld: dict[str, Any]
     poster_sha256: Sha256 | None = None
     template_version: Annotated[str, StringConstraints(min_length=1, max_length=50)]
+    # None for template version 1, whose page shows no facts.
+    facts: LandingFacts | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_absent_facts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Content of template version 1 was stored and hashed before `facts` was a field: it
+        # keeps the form it had, so an unchanged edit of it is still no change.
+        data: dict[str, Any] = handler(self)
+        if data.get("facts") is None:
+            data.pop("facts", None)
+        return data
 
 
 class PosterContent(_Content):
@@ -51,8 +78,8 @@ class PosterContent(_Content):
     template_id: Annotated[str, StringConstraints(max_length=200)] | None = None
 
 
-# What staff may change through `PUT /items/{id}/content`. `poster_sha256` and
-# `template_version` are set by promo-tor, never by the caller.
+# What staff may change through `PUT /items/{id}/content`. `poster_sha256`,
+# `template_version` and `facts` are set by promo-tor, never by the caller.
 class XPostEdit(_Content):
     text: _Text
 

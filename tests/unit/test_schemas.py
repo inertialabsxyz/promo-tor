@@ -138,3 +138,67 @@ def test_text_that_cannot_be_stored_is_rejected_anywhere_in_a_request(bad: str) 
 def test_ordinary_unicode_text_is_accepted() -> None:
     event = EventIn.model_validate({**EVENT, "title": "Café \U0001f3b7 night\n\ttonight"})
     assert event.title == "Café \U0001f3b7 night\n\ttonight"
+
+
+@pytest.mark.parametrize(
+    "url", ["https://host.test/tickets/1", "http://host.test/t?a=1&b=2", "https://host.test/é"]
+)
+def test_a_ticket_address_is_a_web_address(url: str) -> None:
+    assert EventIn.model_validate({**EVENT, "ticketUrl": url}).payload()["ticketUrl"] == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "",
+        "host.test/tickets",
+        "javascript:alert(1)",
+        "mailto:box@host.test",
+        "https://host.test/a b",
+        "https://host.test/\n",
+        " https://host.test/",
+        "https://" + "x" * 512,
+    ],
+)
+def test_a_ticket_address_that_is_not_a_web_address_is_refused(url: str) -> None:
+    with pytest.raises(ValidationError):
+        EventIn.model_validate({**EVENT, "ticketUrl": url})
+
+
+def test_an_event_needs_no_ticket_address() -> None:
+    assert EventIn.model_validate(EVENT).payload()["ticketUrl"] is None
+
+
+_LANDING = {
+    "meta_title": "Jazz",
+    "meta_description": "An evening",
+    "body_html": "<p>Hi</p>",
+    "json_ld": {"@type": "Event"},
+    "poster_sha256": None,
+}
+
+
+def test_landing_content_of_template_version_1_has_no_facts_key() -> None:
+    # It was stored and hashed before `facts` was a field: the stored form does not change.
+    content = {**_LANDING, "template_version": "1"}
+    assert content_model("landing", None).model_validate(content).model_dump(mode="json") == content
+
+
+def test_landing_facts_are_validated() -> None:
+    model = content_model("landing", None)
+    facts = {
+        "event_date": "2026-08-01T20:00:00+02:00",
+        "venue": "The Courtyard",
+        "price": None,
+        "ticket_url": "https://host.test/t",
+    }
+    content = {**_LANDING, "template_version": "2", "facts": facts}
+    assert model.model_validate(content).model_dump(mode="json") == content
+    for bad in (
+        {"ticket_url": "javascript:alert(1)"},
+        {"event_date": "2026-08-01T20:00:00"},
+        {"event_date": "next week"},
+        {"email": "a@b.test"},
+    ):
+        with pytest.raises(ValidationError):
+            model.model_validate({**content, "facts": {**facts, **bad}})

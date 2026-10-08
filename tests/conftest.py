@@ -153,6 +153,7 @@ EVENT: dict[str, Any] = {
     "eventDate": "2026-12-01T19:30:00+01:00",
     "venue": "The Courtyard",
     "price": "€12",
+    "ticketUrl": "https://host.test/tickets/evt-1001",
 }
 
 

@@ -25,7 +25,7 @@ from promotor.campaigns import lifecycle
 from promotor.channels import registry
 from promotor.db.models import Approval, Blob, Campaign, CampaignItem, ContentVersion, Event
 from promotor.events import service as events
-from promotor.hosting.landing import TEMPLATE_VERSION
+from promotor.hosting.landing import TEMPLATE_VERSION, facts_of
 from promotor.promokit.client import (
     AssetResult,
     EmailAsset,
@@ -288,7 +288,7 @@ def _new_item(
         kind=kind.value,
         platform=platform.value if platform else None,
         variant=variant.value if variant else None,
-        # Every item depends on all four tracked facts (architecture §5, §19.1).
+        # Every item depends on all the tracked facts (architecture §5, §19.1).
         depends_on=list(TRACKED_FACTS),
         slot_source=SlotSource.NONE.value,
         origin=origin.value,
@@ -306,7 +306,11 @@ def email_content(asset: EmailAsset) -> dict[str, Any]:
     return {"subject": asset.subject, "body_html": asset.bodyHtml}
 
 
-def landing_content(asset: LandingAsset, poster_sha256: str | None) -> dict[str, Any]:
+def landing_content(
+    asset: LandingAsset, poster_sha256: str | None, event: Mapping[str, Any]
+) -> dict[str, Any]:
+    """New landing content: promo-kit's text, with the fields that promo-tor sets (architecture
+    §5). `event` is the event payload that the page shows the facts of."""
     return {
         "meta_title": asset.metaTitle,
         "meta_description": asset.metaDescription,
@@ -314,6 +318,7 @@ def landing_content(asset: LandingAsset, poster_sha256: str | None) -> dict[str,
         "json_ld": asset.jsonLd,
         "poster_sha256": poster_sha256,
         "template_version": TEMPLATE_VERSION,
+        "facts": facts_of(event),
     }
 
 
@@ -430,7 +435,7 @@ async def create_campaign(
             None,
             None,
             ok=kit.assets.landing.status == "ok",
-            content=landing_content(kit.assets.landing, sha256),
+            content=landing_content(kit.assets.landing, sha256, event.payload),
             error=kit.assets.landing.message,
             actor=actor,
         )
@@ -594,9 +599,7 @@ async def edit_content(
             else await poster_sha256(session, item.campaign_id)
         )
     if item.kind == ItemKind.LANDING:
-        edited["template_version"] = (
-            current.content["template_version"] if current else TEMPLATE_VERSION
-        )
+        edited.update(await _landing_set_fields(session, item, current))
     stored = validate_content(item.kind, item.platform, edited)
     if current is not None and current.content_hash == hashing.content_hash(stored):
         return item
@@ -606,6 +609,22 @@ async def edit_content(
     )
     await _audit_content_change(rt, session, item, version, actor)
     return item
+
+
+async def _landing_set_fields(
+    session: AsyncSession, item: CampaignItem, current: ContentVersion | None
+) -> dict[str, Any]:
+    """`template_version` and `facts` of a landing edit. Set by promo-tor, never by the caller:
+    carried over from the current version, or as new content gets them (architecture §5, §12)."""
+    if current is not None:
+        return {
+            name: current.content[name]
+            for name in ("template_version", "facts")
+            if name in current.content
+        }
+    campaign = await session.get_one(Campaign, item.campaign_id)
+    event = await session.get_one(Event, campaign.event_id)
+    return {"template_version": TEMPLATE_VERSION, "facts": facts_of(event.payload)}
 
 
 async def _audit_content_change(
@@ -666,7 +685,9 @@ async def regenerate(
         raise UpstreamUnavailable("promokit_asset_error", result.message or _INCOMPLETE)
 
     try:
-        changed = await _apply_regenerated(rt, session, client, campaign, targets, result, actor)
+        changed = await _apply_regenerated(
+            rt, session, client, campaign, event, targets, result, actor
+        )
     except InvalidContent:
         raise UpstreamUnavailable("promokit_asset_error", _INCOMPLETE) from None
     if not changed:
@@ -723,6 +744,7 @@ async def _apply_regenerated(
     session: AsyncSession,
     client: PromoKitClient,
     campaign: Campaign,
+    event: Event,
     targets: Sequence[CampaignItem],
     result: AssetResult,
     actor: Actor,
@@ -768,7 +790,7 @@ async def _apply_regenerated(
             await new_version(item, email_content(result))
     else:
         for item in targets:
-            await new_version(item, landing_content(result, sha256_now))
+            await new_version(item, landing_content(result, sha256_now, event.payload))
     return changed
 
 
@@ -791,6 +813,43 @@ async def _derive_for_new_poster(
             {**current.content, "poster_sha256": sha256},
             source=VersionSource.DERIVED,
             created_by=actor.ref,
+        )
+        await _audit_content_change(rt, session, item, version, actor)
+        derived.append(item)
+    return derived
+
+
+async def derive_for_changed_facts(
+    rt: Runtime, session: AsyncSession, event: Event, actor: Actor
+) -> list[CampaignItem]:
+    """New event facts create a `derived` version of each unpublished landing item that shows
+    them, so the content staff approve again has the new values (architecture §5, §8.1).
+
+    Returns the items that received a version. Each is back in `draft`: the caller decides the
+    status that a fact change gives it.
+    """
+    facts = facts_of(event.payload)
+    items = (
+        await session.scalars(
+            select(CampaignItem)
+            .join(Campaign, Campaign.id == CampaignItem.campaign_id)
+            .where(Campaign.event_id == event.id, CampaignItem.kind == ItemKind.LANDING.value)
+            .order_by(CampaignItem.created_at, CampaignItem.id)
+        )
+    ).all()
+    derived: list[CampaignItem] = []
+    for item in items:
+        if not lifecycle.is_pending(item):
+            continue
+        current = await current_version(session, item)
+        # Content of template version 1 has no facts: its page does not show them.
+        if current is None or "facts" not in current.content:
+            continue
+        content = validate_content(item.kind, item.platform, {**current.content, "facts": facts})
+        if hashing.content_hash(content) == current.content_hash:
+            continue
+        version = await add_version(
+            rt, session, item, content, source=VersionSource.DERIVED, created_by=actor.ref
         )
         await _audit_content_change(rt, session, item, version, actor)
         derived.append(item)

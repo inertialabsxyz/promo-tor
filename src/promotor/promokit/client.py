@@ -223,8 +223,11 @@ class PromoKitClient:
 
 
 def _event_body(event: Mapping[str, Any]) -> dict[str, Any]:
-    """The event as promo-kit accepts it: its own fields only, without unset optionals."""
-    fields = ("title", "description", "imageUrl", "category", "eventDate", "venue", "price")
+    """The event as promo-kit accepts it, without unset optionals. promo-kit ignores a field it
+    does not know, so `ticketUrl` is safe to send before promo-kit uses it (architecture §9)."""
+    fields = (
+        "title", "description", "imageUrl", "category", "eventDate", "venue", "price", "ticketUrl",
+    )  # fmt: skip
     return {name: event[name] for name in fields if event.get(name) is not None}
 
 

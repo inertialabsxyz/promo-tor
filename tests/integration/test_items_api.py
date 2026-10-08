@@ -87,6 +87,23 @@ async def test_editing_keeps_the_fields_promotor_owns(
     assert content["meta_title"] == "New title"
     assert content["poster_sha256"] == landing["content"]["poster_sha256"]
     assert content["template_version"] == landing["content"]["template_version"]
+    # Set by promo-tor, never by the caller: an edit keeps the facts of the page.
+    assert content["facts"] == landing["content"]["facts"]
+
+
+async def test_an_edit_cannot_set_the_facts_of_a_landing_page(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
+) -> None:
+    landing = find_item(campaign, "landing")
+    content = {
+        name: landing["content"][name]
+        for name in ("meta_title", "meta_description", "body_html", "json_ld")
+    }
+    facts = {**landing["content"]["facts"], "price": "free"}
+    response = await _edit(client, org, landing, {**content, "facts": facts})
+    assert response.status_code == 400
+    assert response.json()["error"] == "invalid_content"
+    assert (await get_item(client, org, landing["id"]))["version_no"] == 1
 
 
 async def test_json_ld_keys_that_collide_once_normalised_are_a_400(
@@ -96,7 +113,7 @@ async def test_json_ld_keys_that_collide_once_normalised_are_a_400(
     # "é" precomposed and "e" + combining accent: one key after NFC normalisation.
     json_ld = {"\u00e9": 1, "e\u0301": 2}
     content = {**landing["content"], "json_ld": json_ld}
-    del content["poster_sha256"], content["template_version"]
+    del content["poster_sha256"], content["template_version"], content["facts"]
     response = await _edit(client, org, landing, content)
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_content"

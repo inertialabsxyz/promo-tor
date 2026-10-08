@@ -202,4 +202,4 @@ class LandingExpiryAction(StrEnum):
 
 
 # The event facts whose change voids dependent approvals (architecture §5, D4).
-TRACKED_FACTS: tuple[str, ...] = ("title", "eventDate", "venue", "price")
+TRACKED_FACTS: tuple[str, ...] = ("title", "eventDate", "venue", "price", "ticketUrl")

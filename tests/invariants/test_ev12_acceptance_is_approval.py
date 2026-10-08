@@ -325,3 +325,33 @@ async def test_accepting_on_a_sold_out_event_is_the_one_approval_it_still_takes(
     assert response.status_code == 200, response.text
     [approval] = await _approvals(rt, response.json()["target_item_id"])
     assert approval.content_hash == proposal["proposed_content_hash"]
+
+
+async def test_a_landing_rewrite_keeps_the_facts_of_the_page(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any]
+) -> None:
+    target = find_item(campaign, "landing")
+    rewrite = {
+        "meta_title": "A sharper title",
+        "meta_description": target["content"]["meta_description"],
+        "body_html": "<h1>Jazz</h1><p>A sharper page</p>",
+        "json_ld": target["content"]["json_ld"],
+    }
+    proposal = await propose(
+        rt,
+        campaign,
+        kind=ProposalKind.REWRITE,
+        target_item_id=target["id"],
+        proposed_content=rewrite,
+    )
+    # The facts, the poster and the template are promo-tor's: the proposal cannot change them.
+    stored = {**target["content"], **rewrite}
+    assert proposal["proposed_content"] == stored
+    assert stored["facts"]["ticket_url"] == "https://host.test/tickets/evt-1001"
+    response = await accept(
+        client, org, proposal["id"], content_hash=proposal["proposed_content_hash"]
+    )
+    assert response.status_code == 200, response.text
+    item = await get_item(client, org, target["id"])
+    assert item["content"] == stored
+    assert item["approval"]["content_hash"] == hashing.content_hash(stored)

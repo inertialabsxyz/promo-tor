@@ -209,6 +209,40 @@ async def test_the_page_uploaded_is_exactly_what_the_approved_content_renders_to
     assert page.public_url == published["published_url"] == store.public_url(key)
 
 
+async def test_the_page_shows_the_facts_and_the_ticket_link_that_were_approved(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    store: FakeAssetStore,
+) -> None:
+    # The facts on the page are the facts in the approved content, and no others (FR-8, D2).
+    published = await publish_landing(client, org, rt, campaign)
+    facts = published["content"]["facts"]
+    assert facts == landing.facts_of(campaign["event"])
+    page = store.objects[page_key(campaign)].data.decode("utf-8")
+    assert (
+        '<time datetime="2026-12-01T19:30:00+01:00">Tuesday 1 December 2026, 19:30</time>' in page
+    )
+    assert "<li>The Courtyard</li>" in page and "<li>€12</li>" in page
+    assert '<a href="https://host.test/tickets/evt-1001">Get tickets</a>' in page
+    # No script, as the first template: the only script element is the JSON-LD data block.
+    assert page.count("<script") == 1 and "default-src 'none'" in page
+
+
+@pytest.mark.parametrize(
+    "facts",
+    [
+        {"ticket_url": "javascript:alert(1)"},
+        {"event_date": "not a date"},
+        {"recipient": "a@b.test"},
+    ],
+)
+async def test_facts_that_a_page_cannot_show_are_a_violation(facts: dict[str, Any]) -> None:
+    content = _content(template_version="2", facts=facts)
+    assert await _codes(content) == ["invalid_content"]
+
+
 async def test_the_poster_uploaded_is_the_poster_the_approved_content_names(
     client: httpx.AsyncClient,
     org: Org,

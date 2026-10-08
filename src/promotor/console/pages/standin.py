@@ -28,7 +28,9 @@ router = APIRouter()
 
 # The event fields that the `updated` form shows, in the order of the form. `host_event_ref` is
 # not one of them: it is the campaign's, and it cannot change (architecture §8.1).
-EVENT_FIELDS = ("title", "description", "imageUrl", "category", "eventDate", "venue", "price")
+EVENT_FIELDS = (
+    "title", "description", "imageUrl", "category", "eventDate", "venue", "price", "ticketUrl",
+)  # fmt: skip
 _SHOWN_STATUSES = (400, 404, 409)
 
 

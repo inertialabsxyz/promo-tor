@@ -1,7 +1,8 @@
 """EV-4 — Fact changes void approval.
 
 An event-change notification voids the approvals of dependent unpublished items (FR-6, D4). The
-tracked facts are title, eventDate, venue and price; published items are never changed.
+tracked facts are title, eventDate, venue, price and ticketUrl; published items are never
+changed.
 """
 
 import uuid
@@ -26,7 +27,15 @@ FACT_CHANGES = [
     ("eventDate", "2026-12-08T19:30:00+01:00"),
     ("venue", "The Great Hall"),
     ("price", "€15"),
+    ("ticketUrl", "https://host.test/tickets/second-date"),
 ]
+# The tracked facts that a landing page shows, by their name in its content (architecture §5).
+LANDING_FACTS = {
+    "eventDate": "event_date",
+    "venue": "venue",
+    "price": "price",
+    "ticketUrl": "ticket_url",
+}
 
 
 async def _has_valid_approval(rt: Runtime, item_id: str) -> bool:
@@ -69,9 +78,91 @@ async def test_a_change_to_any_tracked_fact_voids_every_dependent_approval(
         assert after["status"] == "needs_reapproval", (fact, after["kind"])
         assert after["approval"]["valid"] is False
         assert after["approval"]["void_reason"] == "fact_change"
+        assert not await _has_valid_approval(rt, item["id"])
+        if after["kind"] == "landing" and fact in LANDING_FACTS:
+            # The page shows this fact, so its content has the new value (architecture §8.1).
+            assert after["content"]["facts"][LANDING_FACTS[fact]] == value
+            assert after["version_no"] == item["version_no"] + 1
+            continue
         # The content itself is untouched: it is the approval that no longer holds.
         assert after["content_hash"] == item["content_hash"]
-        assert not await _has_valid_approval(rt, item["id"])
+
+
+async def test_a_landing_page_gets_the_new_facts_as_a_derived_version(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    landing = await approve(client, org, find_item(campaign, "landing"))
+    changed = {**event, "venue": "The Great Hall", "price": "€15"}
+    await signed_post(CHANGES, {"delivery_id": "d-1", "type": "updated", "event": changed})
+
+    after = await get_item(client, org, landing["id"])
+    assert after["status"] == "needs_reapproval"
+    assert after["content"] == {
+        **landing["content"],
+        "facts": {**landing["content"]["facts"], "venue": "The Great Hall", "price": "€15"},
+    }
+    versions = (await client.get(f"/v1/items/{landing['id']}/versions", headers=org.headers)).json()
+    assert [version["source"] for version in versions["versions"]] == ["generated", "derived"]
+    # The approval of the old facts does not hold for the new content (EV-2).
+    assert after["approval"]["content_hash"] == landing["content_hash"] != after["content_hash"]
+    assert not await _has_valid_approval(rt, landing["id"])
+
+    # Staff approve what they now see, and that is what has the new facts.
+    again = await approve(client, org, after)
+    assert again["approval"]["content_hash"] == after["content_hash"]
+
+
+async def test_a_removed_ticket_address_leaves_the_landing_page(
+    client: httpx.AsyncClient,
+    org: Org,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    landing = find_item(campaign, "landing")
+    without = {k: v for k, v in event.items() if k != "ticketUrl"}
+    await signed_post(CHANGES, {"delivery_id": "d-1", "type": "updated", "event": without})
+    after = await get_item(client, org, landing["id"])
+    assert after["status"] == "needs_reapproval"
+    assert after["content"]["facts"]["ticket_url"] is None
+
+
+async def test_a_title_change_makes_no_new_landing_version(
+    client: httpx.AsyncClient,
+    org: Org,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    # The page does not take the title from the facts: promo-kit writes it into the body.
+    landing = find_item(campaign, "landing")
+    await signed_post(
+        CHANGES, {"delivery_id": "d-1", "type": "updated", "event": {**event, "title": "New"}}
+    )
+    after = await get_item(client, org, landing["id"])
+    assert (after["status"], after["version_no"]) == ("needs_reapproval", landing["version_no"])
+
+
+async def test_a_published_landing_page_keeps_its_facts(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    campaign: dict[str, Any],
+    event: dict[str, Any],
+    signed_post: SignedPost,
+) -> None:
+    landing = await approve(client, org, find_item(campaign, "landing"))
+    await force_published(rt, landing["id"])
+    await signed_post(
+        CHANGES, {"delivery_id": "d-1", "type": "updated", "event": {**event, "price": "€15"}}
+    )
+    after = await get_item(client, org, landing["id"])
+    assert (after["status"], after["content_hash"]) == ("published", landing["content_hash"])
 
 
 async def test_removing_a_tracked_fact_is_a_change(
@@ -310,3 +401,4 @@ def test_changed_facts_compares_only_the_tracked_facts() -> None:
     assert changed_facts(old, {**old, "description": "new", "category": "x"}) == []
     assert changed_facts(old, {**old, "title": "B", "price": None}) == ["title", "price"]
     assert changed_facts({}, old) == ["title", "eventDate", "venue", "price"]
+    assert changed_facts(old, {**old, "ticketUrl": "https://host.test/t"}) == ["ticketUrl"]
