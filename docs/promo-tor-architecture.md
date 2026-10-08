@@ -68,7 +68,7 @@ tester browser ──pages + forms──▶ console ──API + signed webhooks�
 | Logging / metrics | `structlog`, `prometheus-client` | NFR-5 |
 | Quality gate | `ruff`, `mypy --strict`, `pytest` + `pytest-asyncio`, via `make check` | `.claude/rules/testing.md` |
 | Local / test database | Postgres in Docker Compose | the test suite runs offline against it; the same Compose file also runs the migration step, the api and the worker (§18) |
-| Console (B.1) | A second FastAPI app that serves Jinja2 pages, with the design tokens of the promo-kit console; a session cookie signed with HMAC (standard library); `httpx` to call the api; `python-multipart` to read the forms (a new dependency) | D11; §20. No JavaScript build step |
+| Console (B.1) | A second FastAPI app that serves Jinja2 pages, with the admin design tokens that the three staff tools share (§20.7); a session cookie signed with HMAC (standard library); `httpx` to call the api; `python-multipart` to read the forms (a new dependency) | D11; §20. No JavaScript build step |
 | Packaging | Docker (one image; two commands, and a third for the console) | NFR-7 |
 
 ---
@@ -876,7 +876,8 @@ of these:
 
 - **Console:** `api_base_url`, `api_key`, `inbound_webhook_secret` (for the host stand-in,
   §20.4), `testers` (`name:code` pairs with a comma between them), `session_secret`,
-  `session_seconds` (604800).
+  `session_seconds` (604800), `organisation_name` (optional and not a secret: the name in the
+  venue field of the shell, §20.7; the api has no call that gives it).
 
 ---
 
@@ -1242,14 +1243,14 @@ console has every function that a full campaign needs, and plain pages are suffi
 |---|---|
 | Campaign list | `GET /campaigns` |
 | New campaign: a form with the event fields and an optional `email_list_id` | `POST /campaigns` |
-| One campaign: each item with its content, poster, status, slot, published link and failure code | `GET /campaigns/{id}`, `GET /blobs/{sha256}` |
+| One campaign: each item with its content, poster, status, slot, published link and failure code. The items are in tabs, one for each channel; the event details are a view of the same page | `GET /campaigns/{id}`, `GET /blobs/{sha256}` |
 | Edit an item; regenerate an asset | `PUT /items/{id}/content`; `POST /campaigns/{id}/assets/{asset}/regenerate` |
 | Approve an item | `POST /items/{id}/approve` |
 | Set a slot, publish now | `PUT /items/{id}/schedule` |
 | Pause, resume, cancel an item | `POST /items/{id}/pause`, `/resume`, `/cancel` |
-| Kill switch for an event | `POST /events/{host_event_ref}/cancel-pending` |
+| Kill switch for an event ("Stop all planned posts"): a confirmation page, then the action | `GET /campaigns/{id}`; then `GET /campaigns/{id}`, `POST /events/{host_event_ref}/cancel-pending` |
 | Connections: status, connect email, connect X or Instagram, disconnect | `GET /connections`, `PUT /connections/email`, `POST /connections/{channel}/oauth/start`, `DELETE /connections/{channel}` |
-| Proposals: list, accept, reject | `GET /campaigns/{id}/proposals`, `POST /proposals/{id}/accept`, `/reject` |
+| Proposals ("Suggestions" on the pages): list, accept, reject | `GET /campaigns/{id}/proposals`, `POST /proposals/{id}/accept`, `/reject` |
 
 - **Manual event entry.** The form has the event fields of §7. The console makes the
   `host_event_ref` from the title and a short random part, with only the characters that §7
@@ -1276,6 +1277,27 @@ console has every function that a full campaign needs, and plain pages are suffi
   `authorization_url`. The platform sends the browser back to the api's callback, not to the
   console (§19 item 59).
 - **Results.** The campaign page shows the current state on each load (§19 item 57).
+- **Tabs.** The campaign page shows the items in tabs: "All", then one tab for each channel
+  that the campaign has an item for (Instagram, X, Email, Web page). A tab is a link to the same
+  page with the tab in the address (`?tab=x`), and the server shows the items of that tab only:
+  the tabs need no script, and a reload, the back button and a link from a different page keep
+  the tab. Each tab shows the number of its items, how many wait for an approval and how many
+  failed. After an action on an item, the browser goes back to the tab that the form was on
+  (a `tab` field of the form, which the console reads and does not send to the api), with the
+  item in the address. The poster is not in a tab, because it is not published as an item: it
+  is in the event details (`?tab=event`), with the event facts, the forms that make a draft
+  again and the link to the host stand-in.
+- **Permitted actions.** Each item shows only the actions that its status permits, with one
+  primary action at most. `console/actions.py` is a mirror of the rules of §6, because the
+  console cannot import `campaigns/lifecycle.py` (§3.2). `tests/unit/test_console_actions.py`
+  pins the mirror to that module, and `tests/console/test_campaign_tabs.py` proves that the api
+  refuses each action that a page does not show. The api is still the judge (§6): a page can
+  be older than the item, and the console shows the error of the api as before.
+- **Confirmations.** An action that cannot be undone asks for a confirmation that names the
+  object and the result. "Stop all planned posts" is a link to a confirmation page (`GET` of
+  the kill switch path, which changes nothing); the form of that page does the `POST`. "Cancel
+  this item", "Publish now" and "Disconnect" open a text and a second button on the same page
+  (a `details` element), with no script.
 - **Waiting for promo-kit.** The new campaign form and each regenerate form wait for promo-kit
   (§9). One static script, `console/static/progress.js`, shows a text about the wait after the
   submit and disables the submit buttons of these forms, so that a second press sends no second
@@ -1284,6 +1306,9 @@ console has every function that a full campaign needs, and plain pages are suffi
 
 The console does not have the organisation kill switch (`POST /organisation/cancel-pending`):
 FR-20 names the kill switch for an event only.
+
+The host stand-in (§20.4) is a test tool. It is not in the navigation: the event details of a
+campaign link to it.
 
 ### 20.4 Host stand-in (FR-22)
 
@@ -1336,4 +1361,56 @@ a port.
   page; a date change from the stand-in form; a sell-out, a proposal and its accepted
   replacement; the kill switch.
 - `tests/console/test_console_links.py` follows each link and each form of each page to a route
-  that is there, and proves that no route answers `501`.
+  that is there, each tab of the campaign page included, and proves that no route answers `501`.
+- `tests/console/test_campaign_tabs.py` — the tabs (each item is in exactly one channel tab),
+  the title of each item, the actions that each status permits, and the
+  Content-Security-Policy.
+- `tests/unit/test_console_tokens.py` — the token file and the font file are the files of the
+  efimera-ticket repository (a checksum), and each pair of tokens that the style sheet uses has
+  sufficient contrast in the two themes (§20.7).
+
+### 20.7 Design: the "Harbour" admin design
+
+The console has the design of the three staff tools (the ticket admin area, this console and
+the promo-kit console). The rules and each value are in the efimera-ticket repository,
+`planning/admin-design-guidelines.md`. This section says how the console uses them.
+
+- **Tokens.** `console/static/tokens.css`, `console/static/fonts/inter-latin-wght-normal.woff2`
+  and `console/static/fonts/OFL.txt` are byte for byte copies of
+  `src/styles/admin/tokens.css` and `src/styles/admin/fonts/` of efimera-ticket, from commit
+  `2915302363733eee314ead0dcbea0ed0e5a502a3`. Do not edit a copy and do not write a second set
+  of values. To change a value: change the guidelines and the token file in efimera-ticket,
+  copy the file again, then record the new checksum and the new commit in
+  `tests/unit/test_console_tokens.py` and here. That test fails if a copy differs from its
+  recorded checksum.
+- **Styles.** `console/static/styles.css` has the component styles of the console, on top of
+  the tokens. It has no colour value of its own. A template has no `style` element and no
+  `style` attribute.
+- **Theme.** The class `admin-theme` is on the `html` element. The light or the dark theme
+  follows the device (`prefers-color-scheme`). There is no switch, and nothing is stored.
+- **Font.** Inter, from the font file that the console hosts. Nothing loads from a different
+  site.
+- **Shell.** A bar along the top: the name "Promo-tor", the areas (Campaigns, Connections, and
+  Suggestions on the pages of a campaign), the venue field (`organisation_name`, if it is set)
+  and the tester with "Sign out". Each page starts with a page header: where the page is, the
+  title, the status, and the actions for the complete page.
+- **Words and dates.** `console/display.py` gives the words of each status, the title of each
+  item ("Instagram: reminder post") and each date as a date for people in the time zone
+  Europe/Madrid ("Friday 16 October 2026, 20:30"). Each time zone field starts with that zone.
+  The exact values of the api stay on the page, in a closed "Technical details" part.
+- **Suggestions in the navigation.** A suggestion belongs to one campaign, and the api has no
+  call that gives the suggestions of all campaigns. Thus the area "Suggestions" shows on the
+  pages of a campaign, and the number of open suggestions shows only on the suggestions page,
+  which reads them. A number on each page needs one more call on each page; that is not done.
+- **Content of the recipient.** An email, a landing page and a poster are not themed: the frame
+  that shows them has the light canvas of the browser in the two themes.
+- **Content-Security-Policy.** Each answer of the console has this policy
+  (`console/app.py`, `CONTENT_SECURITY_POLICY`):
+  `default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self';
+  img-src 'self' data: https: http:; base-uri 'none'; frame-ancestors 'none'`.
+  The one script is `static/progress.js`, and the one font is the hosted Inter file.
+  `'unsafe-inline'` in `style-src` and the open `img-src` are there for one reason: an email or
+  a landing page is shown in a frame (`srcdoc`), the frame gets the policy of the page, and
+  that HTML has styles and images of its own. The console's own templates need neither. There
+  is no `form-action`, because the form that starts OAuth is answered with a redirect to the
+  platform.

@@ -178,10 +178,12 @@ Proposals never target already-published items. The number of open proposals per
 - edit an item and regenerate an asset;
 - approve each item. The approval carries the content hash and the facts version that the screen showed; a refusal because one of them changed is shown as "the content changed, look again";
 - set or change a slot, and publish now;
-- pause, resume and cancel one item, and use the kill switch for an event;
+- pause, resume and cancel one item, and use the kill switch for an event. The console names the kill switch "Stop all planned posts" and asks for a confirmation before it;
 - connect and disconnect the channels, and see the status of each connection;
-- see the campaign agent's proposals, and accept or reject each one.
+- see the campaign agent's proposals, and accept or reject each one. The console names them "Suggestions".
 Each of these is a call to the public API (NFR-9). The console adds no action that the API does not have.
+
+The console shows for each item only the actions that the status of the item permits, and the API stays the judge of each action. The console has the admin design that the three staff tools share (architecture §20.7): its pages use the words of a member of staff, not the field names of the API, and they keep the technical values (the content hash, the versions, the raw data of a proposal) in a closed "Technical details" part.
 
 **FR-21 — Tester login.** Each console page except the login page needs a signed-in tester. A tester signs in with a name and an access code; the two are configuration. A tester can sign out. The name is the actor recorded for each action of that tester (FR-14). A tester removed from the configuration loses access immediately. Without configured testers the console does not start. A request that changes state is refused if it does not come from the console's own pages (cross-site request forgery). The console has no other login: it is not a screen for the centre's staff (D11).
 
