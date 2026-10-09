@@ -230,6 +230,7 @@ Notes:
 - promo-tor does not call Resend when you connect. A key that Resend refuses is found at the
   first send: the item fails with `connection_expired`.
 - promo-tor replaces promo-kit's `{{unsubscribe}}` placeholder with Resend's unsubscribe tag.
+  The recipient sees one short link ("Unsubscribe"), not the address (architecture §5).
 
 ### 6.3 X
 

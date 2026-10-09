@@ -285,6 +285,28 @@ adapter may apply only these fixed, deterministic mappings to it: rendering the 
 template; replacing promo-kit's `{{unsubscribe}}` placeholder with the provider's merge tag;
 converting the poster to JPEG.
 
+**The unsubscribe mapping** (`map_unsubscribe` in `channels/email.py`; decided in
+inertialabsxyz/promo-tor#50). The provider replaces its merge tag with the unsubscribe address
+of the recipient, so the merge tag must be in an `href`, never in the text.
+
+- A placeholder in a tag (`<a href="{{unsubscribe}}">`) becomes the merge tag. The text of the
+  link is the text that staff approved.
+- A placeholder in the text of the body (`<p>{{unsubscribe}}</p>`, as promo-kit's email template
+  writes it) becomes a short link: `<a href="<merge tag>">Unsubscribe</a>`. A placeholder in the
+  text of an unsubscribe link (an `a` element with the placeholder in its tag) becomes only the
+  text. After a different `a` element (a named anchor, a link to a different address), the
+  placeholder becomes the short link, so each placeholder in the text gives a link that works.
+- A conditional comment (`<!--[if mso]> … <![endif]-->`) is mapped as the body is, because some
+  email clients show what is in it. In each other comment, the placeholder becomes the merge tag.
+- A tag, a comment or a quoted attribute value with no end goes to the end of the body, as it
+  does in a browser. Thus the time for the mapping is in proportion to the length of the body.
+- The text of the link is fixed text of promo-tor, in the language of the body: the `lang` of
+  the body's `html` element. The table has `en` ("Unsubscribe") and `es` ("Cancelar la
+  suscripción"). A body with no `lang`, or with a different language, gets the English text.
+- The mapping is made at the send. The stored content and its hash do not change, so an email
+  that was approved before this rule is sent with its approval, and gets the short link.
+- Validation does not change: a body with no placeholder is a `constraint_violation`.
+
 ---
 
 ## 6. Item lifecycle
@@ -1193,6 +1215,14 @@ These go beyond what the requirements state. Each is built as described unless c
     get version 2 for it with a regeneration of the landing asset.
 67. **The "ended" and "cancelled" pages keep their first look** (§12). They have no poster and
     no facts, so the new layout gives them nothing.
+68. **promo-tor writes the unsubscribe link** (§5; decided in inertialabsxyz/promo-tor#50,
+    option (b)). promo-kit's email template has the placeholder as text, so promo-tor adds the
+    link and its text, which staff do not see at approval. This is the one text that a mapping
+    adds. Staff who want a different text put the placeholder in the `href` of a link of their
+    own. promo-kit's template has `lang="en"` for each email today, so a Spanish email gets
+    "Unsubscribe" until promo-kit sets the `lang` of the body. The line above the link ("You
+    are receiving this email because you opted in to updates.") is promo-kit's content, and
+    promo-tor does not change it.
 
 ---
 
