@@ -87,7 +87,7 @@ Phase A: the ticket system hosts the review/approval UI and is promo-tor's only 
 Approved content is only correct while the facts it was generated from still hold. The host notifies promo-tor of event changes (date/time, venue, price, title, ticket address), cancellation and sell-out. A change to a fact voids the approval of every unpublished item that depends on it and removes it from the schedule until re-approved.
 
 **D5 — The email audience stays with the host and the email provider.**
-The host syncs its consented mailing list to the email provider; promo-tor sends a campaign to a **provider list/audience ID**. promo-tor never receives or stores recipient personal data. Unsubscribe handling is the provider's: promo-kit's unsubscribe placeholder is mapped to the provider's unsubscribe merge tag.
+The host syncs its consented mailing list to the email provider; promo-tor sends a campaign to a **provider list/audience ID**. promo-tor never receives or stores recipient personal data. Unsubscribe handling is the provider's: promo-kit's unsubscribe placeholder is mapped to the provider's unsubscribe merge tag. The recipient sees one short unsubscribe link, in the language of the email, and never the unsubscribe address as text: where the placeholder is in the text of the body and not in the address of a link, promo-tor writes the link.
 
 **D6 — One public asset store for posters and landing pages.**
 Instagram's publishing API requires the image at a public URL, so a public object store/CDN is needed anyway. Landing pages are published to the same store as static HTML (including the schema.org `Event` JSON-LD) and expire a configurable period after the event.
@@ -144,7 +144,7 @@ Already-published items are never edited or deleted automatically; the host is n
 
 **FR-9 — Poster hosting.** Posters are published to the public asset store. A JPEG derivative is produced for channels that require it (Instagram accepts JPEG only).
 
-**FR-10 — Email.** An approved email is sent as a campaign through the configured email provider to a provider list ID supplied by the host (D5).
+**FR-10 — Email.** An approved email is sent as a campaign through the configured email provider to a provider list ID supplied by the host (D5). The email has one short unsubscribe link, with the provider's unsubscribe address in the link and not in the visible text (D5).
 
 **FR-11 — Social publishing.** Approved social posts are published to X and to an Instagram Business/Creator account, respecting each platform's content limits and rate limits. The platform post ID and permalink are recorded.
 

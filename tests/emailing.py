@@ -17,6 +17,8 @@ from tests.helpers import Org
 API_KEY = fake_resend.API_KEY
 FROM_ADDRESS = "The Centre <news@centre.test>"
 MERGE_TAG = "{{{RESEND_UNSUBSCRIBE_URL}}}"
+# What a placeholder in the text of an English body becomes (architecture §5).
+UNSUBSCRIBE_LINK = f'<a href="{MERGE_TAG}">Unsubscribe</a>'
 
 
 def resend_transport(

@@ -67,13 +67,60 @@ async def test_missing_fields_are_violations_not_errors() -> None:
     assert await _codes({}) == [("subject_missing", "subject"), ("body_missing", "body_html")]
 
 
-def test_the_unsubscribe_placeholder_becomes_resends_merge_tag() -> None:
+LINK = '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a>'
+
+
+def test_the_unsubscribe_placeholder_in_an_href_becomes_resends_merge_tag() -> None:
     assert email.UNSUBSCRIBE_MERGE_TAG == "{{{RESEND_UNSUBSCRIBE_URL}}}"
-    assert map_unsubscribe('<a href="{{unsubscribe}}">Unsubscribe</a>') == (
-        '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a>'
+    assert map_unsubscribe('<a href="{{unsubscribe}}">Unsubscribe</a>') == LINK
+    assert map_unsubscribe("<a title='a > b' href='{{ unsubscribe }}'>Leave</a>") == (
+        "<a title='a > b' href='{{{RESEND_UNSUBSCRIBE_URL}}}'>Leave</a>"
     )
-    assert map_unsubscribe("{{ unsubscribe }} and {{unsubscribe}}") == (
-        "{{{RESEND_UNSUBSCRIBE_URL}}} and {{{RESEND_UNSUBSCRIBE_URL}}}"
+
+
+def test_the_unsubscribe_placeholder_in_the_text_becomes_a_short_link() -> None:
+    """Issue 50: promo-kit's template has the placeholder as the text of a paragraph, and the
+    recipient saw the full unsubscribe address."""
+    assert map_unsubscribe("<p>{{unsubscribe}}</p>") == f"<p>{LINK}</p>"
+    assert map_unsubscribe("{{ unsubscribe }} and {{unsubscribe}}") == f"{LINK} and {LINK}"
+
+
+def test_the_unsubscribe_placeholder_in_the_text_of_a_link_becomes_only_the_text() -> None:
+    body = '<p><a href="{{unsubscribe}}">{{unsubscribe}}</a> or {{unsubscribe}}</p>'
+    assert map_unsubscribe(body) == f"<p>{LINK} or {LINK}</p>"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>{{unsubscribe}}</p>",
+        '<p><a href="{{unsubscribe}}">Unsubscribe</a></p>',
+        '<p><a href="{{unsubscribe}}">{{unsubscribe}}</a></p>',
+        "<p>{{unsubscribe}}</p><!-- {{unsubscribe}} --><p>{{ unsubscribe }}</p>",
+    ],
+)
+def test_the_merge_tag_is_never_in_the_text_that_the_recipient_sees(body: str) -> None:
+    sent = map_unsubscribe(body)
+    text = "".join(email._TAG.split(sent)[::2])
+    assert "RESEND_UNSUBSCRIBE_URL" not in text and "unsubscribe}}" not in sent
+
+
+@pytest.mark.parametrize(
+    ("opening", "text"),
+    [
+        ('<html lang="en">', "Unsubscribe"),
+        ('<html lang="es">', "Cancelar la suscripción"),
+        ("<HTML class='x' LANG='es-ES'>", "Cancelar la suscripción"),
+        ('<html lang="de">', "Unsubscribe"),
+        ("<html>", "Unsubscribe"),
+        ("", "Unsubscribe"),
+    ],
+)
+def test_the_text_of_the_link_is_in_the_language_of_the_body(opening: str, text: str) -> None:
+    body = f"<!DOCTYPE html>{opening}<body><p>{{{{unsubscribe}}}}</p></body>"
+    assert map_unsubscribe(body) == (
+        f'<!DOCTYPE html>{opening}<body><p><a href="{{{{{{RESEND_UNSUBSCRIBE_URL}}}}}}">'
+        f"{text}</a></p></body>"
     )
 
 
@@ -92,9 +139,7 @@ def test_nothing_but_the_placeholder_is_changed(body: str) -> None:
 
 def test_the_mapping_changes_only_the_placeholder_inside_a_larger_body() -> None:
     before, after = "<h1>Jazz & blues — €12</h1>\n<p>", "</p>\n<!-- {{ other }} -->"
-    assert map_unsubscribe(before + "{{unsubscribe}}" + after) == (
-        before + "{{{RESEND_UNSUBSCRIBE_URL}}}" + after
-    )
+    assert map_unsubscribe(before + "{{unsubscribe}}" + after) == before + LINK + after
 
 
 @pytest.mark.parametrize(

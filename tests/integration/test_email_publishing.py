@@ -13,7 +13,7 @@ import pytest
 from tests.emailing import (
     API_KEY,
     FROM_ADDRESS,
-    MERGE_TAG,
+    UNSUBSCRIBE_LINK,
     connect_email,
     list_connections,
     resend_transport,
@@ -103,7 +103,7 @@ async def test_connect_publish_an_approved_email_then_disconnect(
         "segment_id": "aud_123",
         "from": FROM_ADDRESS,
         "subject": approved["subject"],
-        "html": approved["body_html"].replace("{{unsubscribe}}", MERGE_TAG),
+        "html": approved["body_html"].replace("{{unsubscribe}}", UNSUBSCRIBE_LINK),
         "name": f"promo-tor {email['id']} {key_digest}",
     }
     assert (send.operation, send.method) == (SEND, "POST")

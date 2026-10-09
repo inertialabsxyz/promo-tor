@@ -3,7 +3,9 @@
 An email is sent only with a subject, a body and promo-kit's unsubscribe placeholder — checked
 at approval and again before publishing (architecture §11). What Resend receives is the approved
 content with one fixed change: the placeholder becomes Resend's unsubscribe merge tag (D5,
-architecture §5). Nothing else is added, removed or rewritten.
+architecture §5). In an `href` it becomes the merge tag; in the text it becomes a short link to
+the merge tag, so the recipient never sees the address. Nothing else is added, removed or
+rewritten.
 """
 
 import uuid
@@ -12,7 +14,13 @@ from typing import Any
 import httpx
 import pytest
 from sqlalchemy import select
-from tests.emailing import FROM_ADDRESS, MERGE_TAG, connect_email, resend_transport
+from tests.emailing import (
+    FROM_ADDRESS,
+    MERGE_TAG,
+    UNSUBSCRIBE_LINK,
+    connect_email,
+    resend_transport,
+)
 from tests.fakes.host import FakeHost
 from tests.fakes.promokit import FakePromoKit
 from tests.fakes.resend import CREATE, FakeResend
@@ -125,16 +133,46 @@ async def test_content_that_slipped_past_approval_is_stopped_at_the_publish_gate
 # --- What is sent is what was approved --------------------------------------------------------
 
 
+# Each approved body, and what Resend must receive for it.
 BODIES = [
-    "<h1>Jazz &amp; blues — €12</h1>\n<p>Doors 19:30.</p>\n"
-    f'<p><a href="{PLACEHOLDER}">Unsubscribe</a></p>',
-    f"<p>{PLACEHOLDER}</p><p>…and again: {{{{ unsubscribe }}}}</p>",
-    f"<p>Hi {{{{{{contact.first_name|there}}}}}}, {{{{other}}}} — {PLACEHOLDER}</p><!-- note -->",
-    f"<p>  spaced   out  </p>\r\n\t<p>{PLACEHOLDER}</p>\n\n",
+    # In an `href`: the merge tag, and the text of the link that staff approved.
+    (
+        "<h1>Jazz &amp; blues — €12</h1>\n<p>Doors 19:30.</p>\n"
+        f'<p><a href="{PLACEHOLDER}">Leave this list</a></p>',
+        "<h1>Jazz &amp; blues — €12</h1>\n<p>Doors 19:30.</p>\n"
+        f'<p><a href="{MERGE_TAG}">Leave this list</a></p>',
+    ),
+    (
+        f"<p>{PLACEHOLDER}</p><p>…and again: {{{{ unsubscribe }}}}</p>",
+        f"<p>{UNSUBSCRIBE_LINK}</p><p>…and again: {UNSUBSCRIBE_LINK}</p>",
+    ),
+    (
+        f"<p>Hi {{{{{{contact.first_name|there}}}}}}, {{{{other}}}} — {PLACEHOLDER}</p>"
+        "<!-- note -->",
+        f"<p>Hi {{{{{{contact.first_name|there}}}}}}, {{{{other}}}} — {UNSUBSCRIBE_LINK}</p>"
+        "<!-- note -->",
+    ),
+    (
+        f"<p>  spaced   out  </p>\r\n\t<p>{PLACEHOLDER}</p>\n\n",
+        f"<p>  spaced   out  </p>\r\n\t<p>{UNSUBSCRIBE_LINK}</p>\n\n",
+    ),
+    # As promo-kit's template writes it (issue #50): the placeholder is the text of a paragraph.
+    (
+        '<!DOCTYPE html>\n<html lang="en"><body><p>You opted in to updates.</p>'
+        f'<p style="margin: 8px 0 0 0;">{PLACEHOLDER}</p></body></html>',
+        '<!DOCTYPE html>\n<html lang="en"><body><p>You opted in to updates.</p>'
+        f'<p style="margin: 8px 0 0 0;">{UNSUBSCRIBE_LINK}</p></body></html>',
+    ),
+    # The text of the link is in the language of the body.
+    (
+        f'<html lang="es"><body><p>Jazz esta noche.</p><p>{PLACEHOLDER}</p></body></html>',
+        '<html lang="es"><body><p>Jazz esta noche.</p>'
+        f'<p><a href="{MERGE_TAG}">Cancelar la suscripción</a></p></body></html>',
+    ),
 ]
 
 
-@pytest.mark.parametrize("body_html", BODIES)
+@pytest.mark.parametrize(("body_html", "expected"), BODIES)
 async def test_the_body_sent_is_the_approved_body_with_only_the_unsubscribe_mapping_applied(
     client: httpx.AsyncClient,
     org: Org,
@@ -142,6 +180,7 @@ async def test_the_body_sent_is_the_approved_body_with_only_the_unsubscribe_mapp
     campaign: dict[str, Any],
     resend: FakeResend,
     body_html: str,
+    expected: str,
 ) -> None:
     await connect_email(client, org)
     email = find_item(campaign, "email")
@@ -159,18 +198,18 @@ async def test_the_body_sent_is_the_approved_body_with_only_the_unsubscribe_mapp
     # No placeholder is left for a recipient to see, and each became the merge tag …
     assert "unsubscribe }}" not in sent and PLACEHOLDER not in sent
     assert sent.count(MERGE_TAG) == body_html.count("unsubscribe")
-    # … and undoing that one mapping gives back the approved body, byte for byte.
-    restored = sent.replace(MERGE_TAG, PLACEHOLDER)
-    normalised = body_html.replace("{{ unsubscribe }}", PLACEHOLDER)
-    assert restored == normalised
+    # … which is only in an `href`: the recipient sees a short link, never the address …
+    assert sent.count(f'href="{MERGE_TAG}"') == sent.count(MERGE_TAG)
+    # … and nothing else in the body is different, byte for byte.
+    assert sent == expected
     # The subject is sent exactly as approved.
     assert create.body["subject"] == subject == approved["content"]["subject"]
-    # For a body that used the placeholder as promo-kit writes it, that is the approved hash.
-    if body_html == normalised:
-        assert (
-            hashing.content_hash({"subject": create.body["subject"], "body_html": restored})
-            == approved["content_hash"]
-        )
+    # The mapping is made at the send: the approved content, and thus its hash, do not change.
+    assert approved["content"]["body_html"] == body_html
+    assert (
+        hashing.content_hash({"subject": subject, "body_html": body_html})
+        == approved["content_hash"]
+    )
     [delivery] = resend.deliveries
     assert (delivery["subject"], delivery["html"]) == (subject, sent)
 
@@ -194,7 +233,9 @@ async def test_the_request_carries_the_approved_content_the_list_and_the_sender_
     assert create.body["segment_id"] == campaign["email_list_id"]
     assert create.body["from"] == FROM_ADDRESS
     assert create.body["subject"] == email["content"]["subject"]
-    assert create.body["html"] == email["content"]["body_html"].replace(PLACEHOLDER, MERGE_TAG)
+    assert create.body["html"] == email["content"]["body_html"].replace(
+        PLACEHOLDER, UNSUBSCRIBE_LINK
+    )
     # The name is a label for staff. Resend refuses a name longer than 70 characters (issue #47).
     assert create.body["name"].startswith(f"promo-tor {email['id']} ")
     assert len(create.body["name"]) <= BROADCAST_NAME_MAX_LENGTH == 70
