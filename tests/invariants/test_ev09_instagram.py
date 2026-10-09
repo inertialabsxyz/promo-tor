@@ -321,6 +321,7 @@ async def test_no_instagram_secret_appears_in_any_response_log_row_or_notificati
         "oauth_exchange_rejected",
         "oauth_provider_unavailable",
         "instagram_account_not_professional",
+        "instagram_account_accepted",
         "connection_saved",
         "instagram_container_created",
         "instagram_post_published",

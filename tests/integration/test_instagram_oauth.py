@@ -6,11 +6,16 @@ are covered for X in `test_x_oauth.py`; this module covers what the Instagram pr
 Instagram itself is `FakeInstagram` behind `httpx.MockTransport`.
 """
 
+import io
+import json
+import logging
+from collections.abc import Iterator
 from datetime import timedelta
 from typing import Any
 
 import httpx
 import pytest
+import structlog
 from sqlalchemy import func, select
 from tests.fakes.asset_store import FakeAssetStore
 from tests.fakes.clock import FakeClock
@@ -42,6 +47,7 @@ from tests.instagramming import (
 from tests.scheduling import audit_actions, metric, tick
 from tests.xposting import callback, start_oauth, state_of
 
+from promotor import observability
 from promotor.channels.base import PermanentError, TransientError
 from promotor.config import Settings
 from promotor.connections import oauth, service
@@ -58,6 +64,22 @@ UNTIL_REFRESH = LIFETIME - timedelta(seconds=oauth.REFRESH_MARGIN_SECONDS)
 @pytest.fixture
 def instagram(clock: FakeClock) -> FakeInstagram:
     return FakeInstagram(clock)
+
+
+@pytest.fixture
+def logs(settings: Settings) -> Iterator[io.StringIO]:
+    """The service's own log records, as JSON lines."""
+    stream = io.StringIO()
+    observability.configure_logging(settings, stream=stream)
+    yield stream
+    logging.getLogger().handlers = []
+    logging.getLogger().setLevel(logging.WARNING)
+    structlog.reset_defaults()
+
+
+def _records(logs: io.StringIO, event: str) -> list[dict[str, Any]]:
+    lines = [json.loads(line) for line in logs.getvalue().splitlines() if line.startswith("{")]
+    return [line for line in lines if line.get("event") == event]
 
 
 @pytest.fixture
@@ -199,7 +221,7 @@ async def test_the_callback_stores_the_encrypted_long_lived_token_and_the_accoun
     assert connected["settings"] == {
         "user_id": IG_ID,
         "username": "thecentre",
-        "account_type": "Business",
+        "account_type": "business",
     }
     assert connected["expires_at"] == (clock.now() + LIFETIME).isoformat().replace("+00:00", "Z")
 
@@ -252,14 +274,61 @@ async def test_a_creator_account_can_be_connected(
 ) -> None:
     instagram.account["account_type"] = "Media_Creator"
     connected = await connect_instagram(client, org, instagram)
-    assert connected["settings"]["account_type"] == "Media_Creator"
+    assert connected["settings"]["account_type"] == "media_creator"
 
 
-@pytest.mark.parametrize("account_type", ["Personal", "PERSONAL", ""])
-async def test_a_personal_account_is_refused_with_a_clear_error(
-    client: httpx.AsyncClient, org: Org, rt: Runtime, instagram: FakeInstagram, account_type: str
+@pytest.mark.parametrize(
+    ("account_type", "stored"),
+    [
+        ("BUSINESS", "business"),
+        ("Business", "business"),
+        ("business", "business"),
+        ("MEDIA_CREATOR", "media_creator"),
+        ("Media_Creator", "media_creator"),
+        (" Business\n", "business"),
+    ],
+)
+async def test_a_professional_account_is_accepted_in_any_letter_case(
+    client: httpx.AsyncClient,
+    org: Org,
+    instagram: FakeInstagram,
+    logs: io.StringIO,
+    account_type: str,
+    stored: str,
 ) -> None:
+    """Issue #62: Instagram's documentation writes `Business`, but a real Business account was
+    refused. The letter case of the answer must not decide."""
     instagram.account["account_type"] = account_type
+
+    connected = await connect_instagram(client, org, instagram)
+
+    assert connected["status"] == "connected"
+    # One form is stored, whatever Instagram's letter case was.
+    assert connected["settings"]["account_type"] == stored
+    # The log names the type that Instagram gave, and no token (EV-9).
+    [record] = _records(logs, "instagram_account_accepted")
+    assert record["account_type"] == account_type
+    assert instagram.issued_tokens
+    for token in instagram.issued_tokens:
+        assert token not in logs.getvalue()
+
+
+# `Creator` is not a value in Meta's documentation (see `connections/oauth.py`): unknown.
+@pytest.mark.parametrize(
+    "account_type", ["Personal", "PERSONAL", "personal", "Creator", "Unknown_Type", "", "  ", None]
+)
+async def test_a_personal_account_is_refused_with_a_clear_error(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    instagram: FakeInstagram,
+    logs: io.StringIO,
+    account_type: str | None,
+) -> None:
+    if account_type is None:
+        del instagram.account["account_type"]
+    else:
+        instagram.account["account_type"] = account_type
     url = await _started(client, org)
 
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
@@ -269,6 +338,8 @@ async def test_a_personal_account_is_refused_with_a_clear_error(
         "error": "instagram_account_not_professional",
         "details": {
             "channel": "instagram",
+            # What Instagram gave, as it gave it (issue #62).
+            "account_type": account_type,
             "message": (
                 "connect an Instagram Business or Creator account; "
                 "a personal account cannot be published to"
@@ -278,8 +349,39 @@ async def test_a_personal_account_is_refused_with_a_clear_error(
     # Nothing is stored, and the state is used up.
     assert await instagram_connection(rt, org) is None
     assert await _states(rt) == 0
+    # The log names the type that Instagram gave, and no token (EV-9).
+    [record] = _records(logs, "instagram_account_not_professional")
+    assert record["account_type"] == account_type
+    assert _records(logs, "instagram_account_accepted") == []
+    assert instagram.issued_tokens
     for token in instagram.issued_tokens:
         assert token not in response.text
+        assert token not in logs.getvalue()
+
+
+async def test_an_account_type_that_is_not_text_is_refused(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, instagram: FakeInstagram
+) -> None:
+    instagram.account["account_type"] = 7  # type: ignore[assignment]  # not what Instagram documents
+    url = await _started(client, org)
+
+    response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
+
+    assert response.status_code == 400
+    assert response.json()["error"] == "instagram_account_not_professional"
+    assert response.json()["details"]["account_type"] is None
+    assert await instagram_connection(rt, org) is None
+
+
+async def test_a_long_account_type_is_cut_in_the_refusal(
+    client: httpx.AsyncClient, org: Org, instagram: FakeInstagram
+) -> None:
+    instagram.account["account_type"] = "x" * 500
+    url = await _started(client, org)
+
+    response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
+
+    assert response.json()["details"]["account_type"] == "x" * 64
 
 
 async def test_the_fragment_instagram_adds_to_its_redirect_is_not_part_of_the_code(

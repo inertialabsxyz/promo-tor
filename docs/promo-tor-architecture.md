@@ -688,8 +688,12 @@ class ChannelAdapter(Protocol):
   `instagram_app_secret`. The callback exchanges the code for a short-lived token, exchanges
   that for a long-lived token (60 days), and calls `GET /me`: the account reference is the
   account's ID, and the ID, the username and the account type are the connection's non-secret
-  settings. An account that is not `Business` or `Media_Creator` is refused with a `400`
-  `instagram_account_not_professional`, and nothing is stored. There is no refresh token: a
+  settings. The account type is compared with no regard to letter case and to white space at
+  its ends, and is stored in lower case (`business`, `media_creator`). An account of a
+  different type, or with no type, is refused with a `400`
+  `instagram_account_not_professional`, and nothing is stored; `details.account_type` is the
+  type that Instagram gave (`null` if it gave none), and the log record has it too. There is
+  no refresh token: a
   long-lived token is refreshed with itself, and Instagram refuses one that has expired. Only
   the long-lived token is stored.
 - `refresh_due` refreshes tokens near expiry (fifteen minutes before). A refresh that fails
