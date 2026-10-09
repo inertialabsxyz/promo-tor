@@ -5,6 +5,7 @@ Architecture §5, §11. Publishing against the fake Resend is in `tests/integrat
 """
 
 import hashlib
+import time
 import uuid
 from typing import Any
 
@@ -91,6 +92,60 @@ def test_the_unsubscribe_placeholder_in_the_text_of_a_link_becomes_only_the_text
 
 
 @pytest.mark.parametrize(
+    "opening",
+    ['<a name="top">', '<a id="top"/>', '<a data-href="x">', '<a href="https://centre.test">'],
+)
+def test_only_an_unsubscribe_link_keeps_the_placeholder_as_its_text(opening: str) -> None:
+    """An `a` element without the placeholder in its tag (a named anchor, frequently not
+    closed; a link to a different address) is not an unsubscribe link. The placeholder after
+    it must become the full link, or the email has no unsubscribe link."""
+    assert map_unsubscribe(f"{opening}<p>{{{{unsubscribe}}}}</p>") == f"{opening}<p>{LINK}</p>"
+
+
+def test_the_placeholder_in_a_conditional_comment_becomes_a_short_link() -> None:
+    """Outlook shows what is in `<!--[if mso]>`, so the merge tag must not be text there."""
+    assert map_unsubscribe(
+        "<!--[if mso]><p>{{unsubscribe}}</p><![endif]-->"
+        "<!--[if !mso]><!--><p>{{unsubscribe}}</p><!--<![endif]-->"
+        '<!--[if (gte mso 9)|(IE)]><a href="{{unsubscribe}}">{{unsubscribe}}</a><![endif]-->'
+        "<!-- {{unsubscribe}} -->"
+    ) == (
+        f"<!--[if mso]><p>{LINK}</p><![endif]-->"
+        f"<!--[if !mso]><!--><p>{LINK}</p><!--<![endif]-->"
+        f"<!--[if (gte mso 9)|(IE)]>{LINK}<![endif]-->"
+        "<!-- {{{RESEND_UNSUBSCRIBE_URL}}} -->"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<a href='{{unsubscribe}}' title='it's'>x</a>",
+        '<a href="{{unsubscribe}}>x</a>',
+        "<p>{{unsubscribe}}</p><!-- {{unsubscribe}}",
+        "<p>{{unsubscribe}}</p><p ",
+    ],
+)
+def test_a_tag_or_comment_with_no_end_does_not_get_a_link_written_into_it(body: str) -> None:
+    sent = map_unsubscribe(body)
+    assert '="<a ' not in sent and "='<a " not in sent and "<!-- <a " not in sent
+    assert sent.count("RESEND_UNSUBSCRIBE_URL") == body.count("unsubscribe")
+
+
+@pytest.mark.parametrize(
+    "unit",
+    ["<a ", '<a "', "<a '\"", "<!--", "<!--[if ", "<html ", "<a href=", "<a>"],
+)
+def test_the_time_for_the_mapping_is_in_proportion_to_the_length_of_the_body(unit: str) -> None:
+    """The mapping runs in the worker. A body of many tags with no end must not hold it: each
+    of these took minutes when each `<` was read again to the end of the body."""
+    body = unit * 50_000 + "<p>{{unsubscribe}}</p>"
+    started = time.perf_counter()
+    assert "RESEND_UNSUBSCRIBE_URL" in map_unsubscribe(body)
+    assert time.perf_counter() - started < 5
+
+
+@pytest.mark.parametrize(
     "body",
     [
         "<p>{{unsubscribe}}</p>",
@@ -114,6 +169,10 @@ def test_the_merge_tag_is_never_in_the_text_that_the_recipient_sees(body: str) -
         ('<html lang="de">', "Unsubscribe"),
         ("<html>", "Unsubscribe"),
         ("", "Unsubscribe"),
+        # Only the `lang` attribute of the `html` element gives the language.
+        ('<html data-lang="es" lang="en">', "Unsubscribe"),
+        ('<html data-lang="es">', "Unsubscribe"),
+        ('<!-- <html lang="es"> --><html lang="en">', "Unsubscribe"),
     ],
 )
 def test_the_text_of_the_link_is_in_the_language_of_the_body(opening: str, text: str) -> None:

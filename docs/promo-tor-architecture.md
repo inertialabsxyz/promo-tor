@@ -293,7 +293,13 @@ of the recipient, so the merge tag must be in an `href`, never in the text.
   link is the text that staff approved.
 - A placeholder in the text of the body (`<p>{{unsubscribe}}</p>`, as promo-kit's email template
   writes it) becomes a short link: `<a href="<merge tag>">Unsubscribe</a>`. A placeholder in the
-  text of a link becomes only the text.
+  text of an unsubscribe link (an `a` element with the placeholder in its tag) becomes only the
+  text. After a different `a` element (a named anchor, a link to a different address), the
+  placeholder becomes the short link, so each placeholder in the text gives a link that works.
+- A conditional comment (`<!--[if mso]> … <![endif]-->`) is mapped as the body is, because some
+  email clients show what is in it. In each other comment, the placeholder becomes the merge tag.
+- A tag, a comment or a quoted attribute value with no end goes to the end of the body, as it
+  does in a browser. Thus the time for the mapping is in proportion to the length of the body.
 - The text of the link is fixed text of promo-tor, in the language of the body: the `lang` of
   the body's `html` element. The table has `en` ("Unsubscribe") and `es` ("Cancelar la
   suscripción"). A body with no `lang`, or with a different language, gets the English text.

@@ -62,9 +62,18 @@ UNSUBSCRIBE_MERGE_TAG = "{{{RESEND_UNSUBSCRIBE_URL}}}"
 # The language is the `lang` of the body's `html` element; any other body gets the default.
 UNSUBSCRIBE_LINK_TEXT = {"en": "Unsubscribe", "es": "Cancelar la suscripción"}
 DEFAULT_LANGUAGE = "en"
-_HTML_LANG = re.compile(r"""<html\b[^>]*?\blang\s*=\s*["']?([A-Za-z]+)""", re.IGNORECASE)
-# A comment or a tag. A `>` in a quoted attribute value does not end the tag.
-_TAG = re.compile(r"""(<!--.*?-->|<[A-Za-z/!](?:"[^"]*"|'[^']*'|[^'">])*>)""", re.DOTALL)
+# A comment or a tag. A `>` in a quoted attribute value does not end the tag. A conditional
+# comment (`<!--[if mso]>`) is not a comment here: some email clients show what is in it, so
+# its opening and its end are tags and what is between them is mapped as the body is. A comment,
+# a tag or a quoted value with no end goes to the end of the body, as it does in a browser;
+# thus each `<` is read one time only, and the time for a body is in proportion to its length.
+_TAG = re.compile(
+    r"""(<!--(?:-?>|(?!\[if\b).*?(?:-->|\Z))"""
+    r"""|<[A-Za-z/!](?:"[^"]*(?:"|\Z)|'[^']*(?:'|\Z)|[^'">])*(?:>|\Z))""",
+    re.DOTALL,
+)
+_HTML_TAG = re.compile(r"<html(?![\w-])", re.IGNORECASE)
+_LANG = re.compile(r"""(?<![\w-])lang\s*=\s*["']?([A-Za-z]+)""", re.IGNORECASE)
 _ANCHOR_TAG = re.compile(r"</?a(?![\w-])", re.IGNORECASE)
 
 # Resend refuses a broadcast whose `name` is longer than this (422 `validation_error`).
@@ -103,8 +112,12 @@ METRICS = (
 
 def unsubscribe_link_text(body_html: str) -> str:
     """The text of the unsubscribe link, in the language of the body."""
-    found = _HTML_LANG.search(body_html)
-    language = found.group(1).lower() if found else DEFAULT_LANGUAGE
+    language = DEFAULT_LANGUAGE
+    for part in _TAG.split(body_html)[1::2]:
+        if _HTML_TAG.match(part):
+            found = _LANG.search(part)
+            language = found.group(1).lower() if found else DEFAULT_LANGUAGE
+            break
     return UNSUBSCRIBE_LINK_TEXT.get(language, UNSUBSCRIBE_LINK_TEXT[DEFAULT_LANGUAGE])
 
 
@@ -113,20 +126,21 @@ def map_unsubscribe(body_html: str) -> str:
     (D5). Nothing else changes.
 
     A placeholder in a tag (an `href`) becomes Resend's merge tag. A placeholder in the text
-    becomes a short link to the merge tag, or only the text of the link when it is in a link
-    already. Thus a recipient never sees the address as text.
+    becomes a short link to the merge tag, or only the text of the link when it is in an
+    unsubscribe link already: an `a` element with the placeholder in its tag. Thus a recipient
+    never sees the address as text, and each placeholder in the text gives a link that works.
     """
     text = unsubscribe_link_text(body_html)
     link = f'<a href="{UNSUBSCRIBE_MERGE_TAG}">{text}</a>'
-    mapped, in_anchor = [], False
+    mapped, in_link = [], False
     # `split` with one group: the parts at even indexes are text, the others are tags.
     for index, part in enumerate(_TAG.split(body_html)):
         if index % 2:
             if _ANCHOR_TAG.match(part):
-                in_anchor = not part.startswith("</")
+                in_link = bool(UNSUBSCRIBE_PLACEHOLDER.search(part))
             mapped.append(UNSUBSCRIBE_PLACEHOLDER.sub(UNSUBSCRIBE_MERGE_TAG, part))
         else:
-            mapped.append(UNSUBSCRIBE_PLACEHOLDER.sub(text if in_anchor else link, part))
+            mapped.append(UNSUBSCRIBE_PLACEHOLDER.sub(text if in_link else link, part))
     return "".join(mapped)
 
 

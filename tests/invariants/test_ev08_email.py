@@ -169,6 +169,14 @@ BODIES = [
         '<html lang="es"><body><p>Jazz esta noche.</p>'
         f'<p><a href="{MERGE_TAG}">Cancelar la suscripción</a></p></body></html>',
     ),
+    # A named anchor is not a link, and Outlook shows what is in a conditional comment: the
+    # placeholder becomes the short link in each of them.
+    (
+        f'<a name="top"><p>Jazz.</p><!--[if mso]><p>{PLACEHOLDER}</p><![endif]-->'
+        f"<!--[if !mso]><!--><p>{PLACEHOLDER}</p><!--<![endif]-->",
+        f'<a name="top"><p>Jazz.</p><!--[if mso]><p>{UNSUBSCRIBE_LINK}</p><![endif]-->'
+        f"<!--[if !mso]><!--><p>{UNSUBSCRIBE_LINK}</p><!--<![endif]-->",
+    ),
 ]
 
 
