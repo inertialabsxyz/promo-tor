@@ -31,8 +31,15 @@ documented at developers.facebook.com/docs/instagram-platform on 2026-10-03:
   `access_token`) gives a new 60-day token. The token must be at least 24 hours old and not
   expired. There is no refresh token: the long-lived token refreshes itself.
 - `GET https://graph.instagram.com/<version>/me?fields=user_id,username,account_type` names the
-  account. `user_id` is the Instagram professional account ID that the publishing calls use;
-  `account_type` is `Business` or `Media_Creator`.
+  account. `user_id` is the Instagram professional account ID that the publishing calls use.
+- `account_type`, as documented at
+  developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/get-started
+  on 2026-10-09 (API v25.0): "Can be `Business` or `Media_Creator`". The page shows no example
+  answer with the field, and the documentation of the older Basic Display API wrote the same
+  values in capitals (`BUSINESS`, `MEDIA_CREATOR`, `PERSONAL`). The letter case of the answer
+  is thus not sure: the value is compared with no regard to letter case and to white space at
+  its ends, and is stored in lower case. `Creator` is not a documented value and is not
+  accepted: a Creator account is `Media_Creator`.
 
 No token, client secret, authorisation code or PKCE verifier is ever logged, returned or put in
 an error message (EV-9).
@@ -100,8 +107,11 @@ INSTAGRAM_SCOPES = (
     "instagram_business_content_publish",
     "instagram_business_manage_insights",
 )
-# The account types the API can publish to. A personal account is refused.
-INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES = frozenset({"Business", "Media_Creator"})
+# The account types the API can publish to, in the normal form of `_account_type`. A personal
+# account, an unknown type and an answer with no type are refused.
+INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES = frozenset({"business", "media_creator"})
+# The longest account type that is repeated in a log or a refusal.
+_ACCOUNT_TYPE_SHOWN_LENGTH = 64
 # Graph API error codes: the access token is not accepted (190, 102); a passing fault or a rate
 # limit (1, 2, 4, 17, 32, 341, 613).
 _GRAPH_TOKEN_REJECTED = frozenset({102, 190})
@@ -380,22 +390,31 @@ class InstagramProvider:
             user_id = str(user_id)
         if not isinstance(user_id, str) or not user_id.isdigit() or not isinstance(username, str):
             raise ProviderUnavailable("instagram did not name the account")
-        if account_type not in INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES:
+        # What Instagram gave, as it gave it: the person and the operator see it in a refusal.
+        # It is not a secret. A value that is not text is shown as no value.
+        received = (
+            account_type[:_ACCOUNT_TYPE_SHOWN_LENGTH] if isinstance(account_type, str) else None
+        )
+        normal = _account_type(account_type)
+        if normal not in INSTAGRAM_PROFESSIONAL_ACCOUNT_TYPES:
             # The API publishes to Business and Creator accounts only (requirements §9).
-            log.warning("instagram_account_not_professional")
+            log.warning("instagram_account_not_professional", account_type=received)
             raise ValidationFailed(
                 "instagram_account_not_professional",
                 {
                     "channel": self.channel.value,
+                    "account_type": received,
                     "message": (
                         "connect an Instagram Business or Creator account; "
                         "a personal account cannot be published to"
                     ),
                 },
             )
+        log.info("instagram_account_accepted", account_type=received)
         return Account(
             ref=user_id,
-            settings={"user_id": user_id, "username": username, "account_type": account_type},
+            # The account type is stored in its normal form, not in Instagram's letter case.
+            settings={"user_id": user_id, "username": username, "account_type": normal},
         )
 
     def _secret(self, rt: Runtime) -> str:
@@ -432,6 +451,14 @@ def _first(body: dict[str, Any]) -> dict[str, Any]:
     if isinstance(data, list) and data and isinstance(data[0], dict):
         return data[0]
     return body
+
+
+def _account_type(value: object) -> str | None:
+    """The normal form of Instagram's `account_type`: lower case, with no white space at the
+    ends. `None` if the answer has no account type."""
+    if not isinstance(value, str):
+        return None
+    return value.strip().lower() or None
 
 
 def _instagram_refusal(response: httpx.Response) -> Exception:
