@@ -237,6 +237,33 @@ async def test_accepting_a_rewrite_adds_the_version_and_approves_its_hash(
     assert post.content == {"text": "A sharper mid-cycle post"}
 
 
+async def test_a_rewrite_of_an_item_whose_slot_passed_approves_nothing(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any], clock: FakeClock
+) -> None:
+    # Issue 68: the acceptance is an approval, so it is refused like one (`409 slot_passed`)
+    # rather than leave the item approved with nothing to publish it.
+    target = find_item(campaign, "social", "x", "mid")
+    proposal = await propose(
+        rt,
+        campaign,
+        kind=ProposalKind.REWRITE,
+        target_item_id=target["id"],
+        proposed_content={"text": "A sharper mid-cycle post"},
+    )
+    clock.set(datetime.fromisoformat(target["scheduled_at"]) + timedelta(minutes=1))
+    approvals_before = await _count_approvals(rt)
+    response = await accept(
+        client, org, proposal["id"], content_hash=proposal["proposed_content_hash"]
+    )
+    assert (response.status_code, response.json()["error"]) == (409, "slot_passed")
+    assert await _count_approvals(rt) == approvals_before
+    item = await get_item(client, org, target["id"])
+    assert (item["version_no"], item["status"], item["slot_passed"]) == (1, "draft", True)
+    assert (await get_proposal(client, org, proposal["id"]))["status"] == "open"
+    await tick(rt)
+    assert fake_channel(rt).calls == []
+
+
 async def test_an_instagram_rewrite_keeps_the_poster_the_hash_covers(
     client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any], clock: FakeClock
 ) -> None:
