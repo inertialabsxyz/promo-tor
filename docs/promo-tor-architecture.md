@@ -1269,7 +1269,8 @@ These go beyond what the requirements state. Each is built as described unless c
     inertialabsxyz/promo-tor#43). promo-tor copies the date, the venue, the price and the
     ticket address into the landing content (§5), and template version 2 puts them on the first
     screen. The date format and the `Get tickets` label are fixed English text of the template.
-    Another language is a new template version.
+    Another language is a new template version: version 3 writes this text in the language of
+    the organisation (§19 item 71).
 64. **The heading stays in `body_html`** (§12). promo-kit writes the title as the first heading
     of the body, and the poster shows it too. The page keeps the text heading: a screen reader,
     a search engine and a visitor whose image does not load need it. Thus the facts list is
@@ -1279,7 +1280,7 @@ These go beyond what the requirements state. Each is built as described unless c
     `offers.url` of the JSON-LD — is an issue in its own repository.
 66. **Content of template version 1 stays on version 1 until it is regenerated** (§12). An
     unpublished page of an older campaign keeps its look through edits and proposals. Staff
-    get version 2 for it with a regeneration of the landing asset.
+    get the newest version for it with a regeneration of the landing asset.
 67. **The "ended" and "cancelled" pages keep their first look** (§12). They have no poster and
     no facts, so the new layout gives them nothing. Their version 2 templates change only the
     language (§19 item 71).
