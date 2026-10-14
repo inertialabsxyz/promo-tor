@@ -308,7 +308,7 @@ def _landing_shown(**changes: Any) -> str:
     content = {
         "meta_title": "Jazz", "meta_description": "An evening", "template_version": "v1",
         "body_html": "<p>Come to the courtyard.</p>", "json_ld": {"@type": "Event"},
-        "poster_sha256": None, "facts": None,
+        "poster_sha256": None, "facts": None, "locale": None,
     }  # fmt: skip
     item = {"kind": "landing", "content_hash": "a" * 64, "published_url": None}
     content.update({name: changes.pop(name) for name in list(changes) if name in content})
@@ -339,6 +339,15 @@ def test_the_landing_preview_shows_the_facts_in_the_order_of_the_published_page(
     assert "with the facts of the event" in shown
     # A page of template version 1 has no facts, and the preview shows none.
     assert "landing-preview-facts" not in _landing_shown()
+
+
+def test_the_landing_preview_shows_the_language_of_the_page() -> None:
+    # The fixed text of the published page is in this language (architecture §12).
+    shown = _landing_shown(template_version="3", locale="es")
+    assert "<dt>Language of the page</dt><dd>Spanish (es)</dd>" in shown
+    assert "<dd>English (en)</dd>" in _landing_shown(template_version="3", locale="en")
+    # Content before template version 3 has no language: its page is English.
+    assert "Language of the page" not in _landing_shown()
 
 
 def test_a_landing_item_with_no_poster_shows_the_text_only() -> None:
