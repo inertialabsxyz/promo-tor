@@ -83,6 +83,7 @@ Capture the review agent's returned report — you will need it for the PR comme
 - Tests required by the spec exist and pass; the relevant invariant test (EV-N) covers the change
 - No spec-required behaviour is silently skipped or stubbed
 - Every new behaviour has at least one test; every bug fix has a regression test that would have caught it
+- A change that needs a manual release step (a new or changed environment variable or secret, a release order, a setting on a platform, a change in a different repository) has its entry in "Pending" of `docs/release-steps.md`
 - Publishing invariants are preserved (no publish without a valid approval, approved bytes only, fact changes void approvals, idempotent publishing, no secrets or recipient PII exposed)
 - The campaign agent stays upstream of the approval gate (it only proposes; accepting a proposal is an approval bound to the content hash; stale proposals cannot be accepted; an agent failure never blocks a publish)
 

@@ -459,6 +459,9 @@ fly secrets set --stage \
 
 ### 9.3 Release
 
+Before each release, read "Pending" in `release-steps.md` and do the steps of the changes that the
+release includes.
+
 ```bash
 fly deploy --ha=false
 fly scale count api=1 worker=1    # only if `fly status` shows a different number
@@ -627,8 +630,9 @@ Before the first release:
 - Put the console's address in the api's `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). It is not a
   secret, but `fly.toml` does not name the console, so set it with `fly secrets set`:
   `fly secrets set -a promo-tor PROMOTOR_OAUTH_RETURN_ORIGINS='https://promo-tor-console.fly.dev'`.
-  Add the origin of the ticket system with a comma. Without the console's address, the browser
-  stays on the api's page after the consent of X or Instagram.
+  Add the origin of the ticket system with a comma. The console always sends its connections
+  page as `return_url`: without the console's address, the start call fails with `400`
+  `oauth_return_url_not_allowed`, and X and Instagram cannot be connected from the console.
 
 The first release (one time):
 
@@ -650,7 +654,8 @@ Then open `https://promo-tor-console.fly.dev/login` and sign in.
   releases the api and the worker.
 - `--ha=false` starts one Machine. One is sufficient.
 - A later release is `fly deploy -c fly.console.toml --ha=false`. Release the console after
-  each release of the api, so that the two have the same API contract.
+  each release of the api, so that the two have the same API contract. Read "Pending" in
+  `release-steps.md` first, as for the api (§9.3).
 - To add or remove a tester: `fly secrets set -a promo-tor-console PROMOTOR_CONSOLE_TESTERS='...'`.
   Fly starts the Machine again with the new value.
 - `fly logs -a promo-tor-console` shows the log. Each line is JSON and has no secret.
@@ -713,5 +718,5 @@ uses the same tester login, and it calls the api in production through its publi
   all the network addresses of the machine. Use it for development only.
 - To connect X or Instagram, the browser goes to the platform, then to the api, and then back to
   the connections page of the console. For this, `http://localhost:8080` must be in the api's
-  `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). If it is not, the api shows a page with the result: go
-  back to the console by hand.
+  `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). If it is not, the start call fails with `400`
+  `oauth_return_url_not_allowed`, and "Connections" shows the error.

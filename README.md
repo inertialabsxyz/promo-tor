@@ -53,6 +53,7 @@ the ticket system. The rest of Phase B (self-service onboarding) is not planned.
 | [`docs/promo-tor-architecture.md`](docs/promo-tor-architecture.md) | Stack, data model, API contract. |
 | [`docs/requirements-trace.md`](docs/requirements-trace.md) | Each requirement, its module and its test. |
 | [`docs/deployment.md`](docs/deployment.md) | Environment variables, database, encryption key, channel setup, the Fly.io host, the console. |
+| [`docs/release-steps.md`](docs/release-steps.md) | The manual steps that each release still needs (steps that `fly deploy` does not do). |
 | [`prompts/`](prompts/README.md) | The phased build briefs. |
 
 ## Running it locally
