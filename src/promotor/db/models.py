@@ -358,6 +358,9 @@ class OAuthState(Base):
     )
     channel: Mapped[str]
     verifier_enc: Mapped[str | None]
+    # Where the callback sends the browser (architecture §13); its origin was permitted at the
+    # start. Not a secret.
+    return_url: Mapped[str | None]
     expires_at: Mapped[datetime]
     created_at: Mapped[datetime] = _created_at()
 

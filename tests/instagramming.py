@@ -27,7 +27,7 @@ from tests.fakes.promokit import FakePromoKit
 from tests.helpers import Org, find_item
 from tests.hosting import install_store
 from tests.scheduling import approve_and_publish_now
-from tests.xposting import callback, start_oauth, state_of
+from tests.xposting import callback, connection_of, result_of, start_oauth, state_of
 
 REDIRECT_BASE = "https://promotor.test"
 REDIRECT_URI = REDIRECT_BASE + "/v1/connections/instagram/oauth/callback"
@@ -94,8 +94,8 @@ async def connect_instagram(
     url = started.json()["authorization_url"]
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
     assert response.status_code == 200, response.text
-    body: dict[str, Any] = response.json()
-    return body
+    assert result_of(response) == "connected"
+    return await connection_of(client, org, "instagram")
 
 
 async def instagram_connection(rt: Runtime, org: Org) -> Connection | None:

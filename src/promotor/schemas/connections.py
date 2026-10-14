@@ -37,6 +37,15 @@ class ConnectionListResponse(ResponseModel):
     connections: list[ConnectionResponse]
 
 
+class OAuthStartRequest(RequestModel):
+    """The optional body of `POST /connections/{channel}/oauth/start` (architecture §13)."""
+
+    # The host's page where the person started. After the consent, the callback sends the
+    # browser there with `channel` and `result`. Its origin must be permitted
+    # (`oauth_return_origins`); `connections/oauth.py` checks it.
+    return_url: Annotated[str, StringConstraints(min_length=1, max_length=2048)] | None = None
+
+
 class OAuthStartResponse(ResponseModel):
     """Where to send the user to grant access (`POST /connections/{channel}/oauth/start`)."""
 

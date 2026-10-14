@@ -5,6 +5,7 @@ the `transport` fixture with `x_transport`, so the adapter's and the OAuth provi
 reach `FakeX` (architecture §17).
 """
 
+import re
 from typing import Any
 
 import httpx
@@ -52,8 +53,13 @@ def x_transport(promokit: FakePromoKit, host: FakeHost, x: FakeX) -> httpx.MockT
     return httpx.MockTransport(handler)
 
 
-async def start_oauth(client: httpx.AsyncClient, org: Org, channel: str = "x") -> httpx.Response:
-    return await client.post(f"/v1/connections/{channel}/oauth/start", headers=org.headers)
+async def start_oauth(
+    client: httpx.AsyncClient, org: Org, channel: str = "x", return_url: str | None = None
+) -> httpx.Response:
+    body = {"return_url": return_url} if return_url is not None else None
+    return await client.post(
+        f"/v1/connections/{channel}/oauth/start", headers=org.headers, json=body
+    )
 
 
 def state_of(authorization_url: str) -> str:
@@ -69,6 +75,28 @@ async def callback(
     )
 
 
+_RESULT = re.compile(r'<code id="result">([a-z_]+)</code>')
+
+
+def result_of(response: httpx.Response) -> str:
+    """The result of a callback: the `result` of the redirect to the return address, or the
+    code on the callback's page (architecture §13)."""
+    if response.status_code == 303:
+        return httpx.URL(response.headers["location"]).params["result"]
+    assert response.headers["content-type"].startswith("text/html"), response.text
+    found = _RESULT.search(response.text)
+    assert found is not None, response.text
+    return found.group(1)
+
+
+async def connection_of(client: httpx.AsyncClient, org: Org, channel: str) -> dict[str, Any]:
+    """The organisation's connection of `channel`, as `GET /v1/connections` gives it."""
+    listed = (await client.get("/v1/connections", headers=org.headers)).json()["connections"]
+    [connection] = [c for c in listed if c["channel"] == channel]
+    body: dict[str, Any] = connection
+    return body
+
+
 async def connect_x(client: httpx.AsyncClient, org: Org, x: FakeX) -> dict[str, Any]:
     """The whole round trip: start, the user grants access at X, X redirects back."""
     started = await start_oauth(client, org)
@@ -76,8 +104,8 @@ async def connect_x(client: httpx.AsyncClient, org: Org, x: FakeX) -> dict[str, 
     url = started.json()["authorization_url"]
     response = await callback(client, state_of(url), x.authorize(url))
     assert response.status_code == 200, response.text
-    body: dict[str, Any] = response.json()
-    return body
+    assert result_of(response) == "connected"
+    return await connection_of(client, org, "x")
 
 
 async def x_connection(rt: Runtime, org: Org) -> Connection | None:

@@ -3,7 +3,8 @@
 The short-lived and long-lived access tokens, the app secret and the authorisation code are used
 only in requests to Instagram. None of them appears in an API response, a log record, a stored
 row, an audit entry or a host notification — including when Instagram rejects a token and echoes
-it back, when an exchange or a refresh fails, or when Instagram does not answer (NFR-3).
+it back, when an exchange or a refresh fails, or when Instagram does not answer (NFR-3). The
+address that the callback sends the browser back to holds none of them either (FR-7).
 
 Instagram documents two calls that carry the token (and, for one, the app secret) in the query
 string: the long-lived exchange and the refresh. The HTTP client logs request URLs, so this
@@ -45,7 +46,7 @@ from tests.instagramming import (
     install_instagram_store,
 )
 from tests.scheduling import tick
-from tests.xposting import state_of
+from tests.xposting import result_of, state_of
 
 from promotor import observability
 from promotor.api.app import create_app
@@ -62,6 +63,11 @@ from promotor.webhooks import outbound
 UNTIL_REFRESH = timedelta(seconds=LONG_LIVED_SECONDS - oauth.REFRESH_MARGIN_SECONDS)
 
 
+# The host's page that the browser goes back to after the consent (architecture §13).
+RETURN_ORIGIN = "https://host.example"
+RETURN_URL = RETURN_ORIGIN + "/connections"
+
+
 @pytest.fixture
 def instagram(clock: FakeClock) -> FakeInstagram:
     return FakeInstagram(clock)
@@ -69,7 +75,7 @@ def instagram(clock: FakeClock) -> FakeInstagram:
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    return instagram_settings(settings)
+    return instagram_settings(settings).model_copy(update={"oauth_return_origins": [RETURN_ORIGIN]})
 
 
 @pytest.fixture
@@ -116,6 +122,8 @@ class Recorder:
         self.client = client
         self.org = org
         self.seen: list[str] = []
+        # The return address that `connect` gives, if any (architecture §13).
+        self.return_url: str | None = None
 
     async def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         kwargs.setdefault("headers", self.org.headers)
@@ -124,8 +132,9 @@ class Recorder:
         self.seen.append(f"{response.status_code}\n{headers}\n{response.text}")
         return response
 
-    async def start(self) -> str:
-        response = await self.request("POST", "/v1/connections/instagram/oauth/start")
+    async def start(self, return_url: str | None = None) -> str:
+        body = {"return_url": return_url} if return_url is not None else None
+        response = await self.request("POST", "/v1/connections/instagram/oauth/start", json=body)
         url: str = response.json()["authorization_url"]
         return url
 
@@ -140,10 +149,10 @@ class Recorder:
 
     async def connect(self, instagram: FakeInstagram) -> str:
         """The whole round trip. Returns the authorisation code Instagram issued."""
-        url = await self.start()
+        url = await self.start(self.return_url)
         code = instagram.authorize(url)
         response = await self.callback(state_of(url), code)
-        assert response.status_code == 200, response.text
+        assert result_of(response) == "connected", response.text
         return code
 
     async def look_around(self, item_id: str) -> None:
@@ -205,27 +214,27 @@ async def test_no_instagram_secret_appears_in_any_response_log_row_or_notificati
         # 1. Round trips that fail: a bad state, a code Instagram refuses, Instagram down,
         #    the long-lived exchange refused and unanswered, the account not named, and a
         #    personal account — each after Instagram issued one token or more.
-        await recorder.start()
+        await recorder.start(RETURN_URL)
         await recorder.callback("no-such-state-0123456789abcdef", "a-code-0123456789abcdef")
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append("a-code-instagram-never-issued-0123456789")
         await recorder.callback(state_of(url), codes[-1])
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append(instagram.authorize(url))
         instagram.unreachable = True
         await recorder.callback(state_of(url), codes[-1])
         instagram.unreachable = False
         for operation, error in ((EXCHANGE, "token_invalid"), (ME, "service_unavailable")):
-            url = await recorder.start()
+            url = await recorder.start(RETURN_URL)
             codes.append(instagram.authorize(url))
             instagram.fail(operation, error)
             await recorder.callback(state_of(url), codes[-1])
         for operation in (TOKEN, EXCHANGE):
-            url = await recorder.start()
+            url = await recorder.start(RETURN_URL)
             codes.append(instagram.authorize(url))
             instagram.time_out(operation, applied=True)
             await recorder.callback(state_of(url), codes[-1])
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append(instagram.authorize(url))
         instagram.account["account_type"] = "Personal"
         await recorder.callback(state_of(url), codes[-1])
@@ -289,7 +298,8 @@ async def test_no_instagram_secret_appears_in_any_response_log_row_or_notificati
         await tick(rt)
         await recorder.look_around(rejected)
 
-        # 7. Connect once more, then disconnect.
+        # 7. Connect once more, back to the host's return address, then disconnect.
+        recorder.return_url = RETURN_URL
         codes.append(await recorder.connect(instagram))
         await outbound.deliver_due(rt, clock.now())
         await recorder.request("DELETE", "/v1/connections/instagram")
@@ -311,10 +321,15 @@ async def test_no_instagram_secret_appears_in_any_response_log_row_or_notificati
     assert len(instagram.posts) == 3
     assert '"failure_code":"connection_expired"' in responses
     assert '"failure_code":"channel_error"' in responses
-    assert '"error":"oauth_state_invalid"' in responses
-    assert '"error":"oauth_exchange_failed"' in responses
-    assert '"error":"oauth_provider_unavailable"' in responses
-    assert '"error":"instagram_account_not_professional"' in responses
+    # A state promo-tor does not know gets the page; a known one goes back to the host.
+    assert '<code id="result">oauth_state_invalid</code>' in responses
+    assert f"location: {RETURN_URL}?channel=instagram&result=oauth_exchange_failed" in responses
+    assert (
+        f"location: {RETURN_URL}?channel=instagram&result=oauth_provider_unavailable" in responses
+    )
+    assert f"location: {RETURN_URL}?channel=instagram&result=connected" in responses
+    assert '<code id="result">connected</code>' in responses
+    assert "result=instagram_account_not_professional" in responses
     assert "connect Instagram again" in responses
     for event_name in (
         "oauth_started",

@@ -3,16 +3,16 @@
 Owner: Phase A.4 (the OAuth routes: Phase A.5, and Phase A.6 for Instagram).
 """
 
-from typing import Annotated
-
-from fastapi import APIRouter, Query, Response, status
+from fastapi import APIRouter, Response, status
+from fastapi.responses import HTMLResponse
 
 from promotor.api.deps import PrincipalDep, RuntimeDep, SessionDep
-from promotor.connections import oauth, service
+from promotor.connections import oauth, result_page, service
 from promotor.schemas import (
     ConnectionListResponse,
     ConnectionResponse,
     EmailConnectionRequest,
+    OAuthStartRequest,
     OAuthStartResponse,
 )
 from promotor.schemas.enums import ConnectionChannel, OAuthChannel
@@ -56,23 +56,48 @@ async def disconnect(
 
 @router.post("/connections/{channel}/oauth/start", response_model=OAuthStartResponse)
 async def oauth_start(
-    channel: OAuthChannel, rt: RuntimeDep, session: SessionDep, principal: PrincipalDep
+    channel: OAuthChannel,
+    rt: RuntimeDep,
+    session: SessionDep,
+    principal: PrincipalDep,
+    body: OAuthStartRequest | None = None,
 ) -> OAuthStartResponse:
-    """Begin the platform's OAuth flow; send the user to the returned URL."""
+    """Begin the platform's OAuth flow; send the user to the returned URL. After the consent,
+    the browser comes back to `return_url`, if it is given, with the result."""
     authorization_url, state = await oauth.start(
-        rt, session, principal.organisation_id, channel, principal.actor
+        rt,
+        session,
+        principal.organisation_id,
+        channel,
+        principal.actor,
+        return_url=body.return_url if body is not None else None,
     )
     return OAuthStartResponse(authorization_url=authorization_url, expires_at=state.expires_at)
 
 
-@router.get("/connections/{channel}/oauth/callback", response_model=ConnectionResponse)
+@router.get(
+    "/connections/{channel}/oauth/callback",
+    response_class=HTMLResponse,
+    responses={303: {"description": "To the return address, with `channel` and `result`"}},
+)
 async def oauth_callback(
     channel: OAuthChannel,
     rt: RuntimeDep,
     session: SessionDep,
-    state: Annotated[str, Query(min_length=1, max_length=500)],
-    code: Annotated[str, Query(min_length=1, max_length=2000)],
-) -> ConnectionResponse:
-    """The platform's redirect. It carries no API key: the organisation comes from `state`."""
-    connection = await oauth.complete(rt, session, channel, state=state, code=code)
-    return ConnectionResponse.model_validate(connection)
+    state: str | None = None,
+    code: str | None = None,
+    error: str | None = None,
+) -> Response:
+    """The platform's redirect. It carries no API key: the organisation comes from `state`.
+
+    A person reads the answer, not a program (architecture §13): a redirect to the host's
+    return address with the result, or a short page in plain words. Never JSON."""
+    outcome = await oauth.callback(rt, session, channel, state=state, code=code, error=error)
+    headers = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if outcome.return_to is not None:
+        return Response(status_code=303, headers={**headers, "Location": outcome.return_to})
+    return HTMLResponse(
+        result_page.render(channel, outcome.result, outcome.account_type),
+        status_code=result_page.STATUS[outcome.result],
+        headers={**headers, "Content-Security-Policy": result_page.CONTENT_SECURITY_POLICY},
+    )
