@@ -15,6 +15,8 @@ from promotor.schemas.enums import (
     EventStatus,
     FailureCode,
     ItemStatus,
+    OAuthChannel,
+    OAuthResult,
     Platform,
     ProposalKind,
     ProposalStatus,
@@ -113,3 +115,41 @@ def test_a_date_is_a_date_for_people_in_the_time_zone_of_the_venue() -> None:
     assert display.people_date("next week") == "next week"
     assert display.machine_date("2026-12-01T19:30:00+01:00") == "2026-12-01T19:30:00+01:00"
     assert display.machine_date("next week") == ""
+
+
+# --- The result of a connection (architecture §13, §20.3) ---------------------------------------
+
+
+@pytest.mark.parametrize("result", list(OAuthResult))
+@pytest.mark.parametrize("channel", list(OAuthChannel))
+def test_each_result_of_the_api_has_its_own_words(
+    channel: OAuthChannel, result: OAuthResult
+) -> None:
+    shown = display.connection_result(channel.value, result.value)
+    assert shown is not None
+    assert shown.code == result.value
+    assert shown.connected is (result is OAuthResult.CONNECTED)
+    assert "did not complete" not in shown.headline
+    if not shown.connected:
+        assert shown.lines, "a refusal says what to do"
+
+
+def test_a_personal_instagram_account_gets_the_steps_in_the_app() -> None:
+    shown = display.connection_result("instagram", "instagram_account_not_professional")
+    assert shown is not None
+    assert "Business or Creator account" in shown.headline
+    assert any("Switch to professional account" in line for line in shown.lines)
+
+
+@pytest.mark.parametrize(
+    ("channel", "code"), [(None, "connected"), ("email", "connected"), ("x", None), ("x", "")]
+)
+def test_no_result_without_an_oauth_channel_and_a_code(
+    channel: str | None, code: str | None
+) -> None:
+    assert display.connection_result(channel, code) is None
+
+
+def test_a_code_that_is_not_a_code_is_shown_as_unknown() -> None:
+    shown = display.connection_result("x", "<script>")
+    assert shown is not None and shown.code == "unknown" and not shown.connected

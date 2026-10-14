@@ -32,6 +32,7 @@ from promotor.schemas import (
     EventChangeRequest,
     EventChangeResponse,
     ItemResponse,
+    OAuthStartRequest,
     OAuthStartResponse,
     ProposalAcceptRequest,
     ProposalListResponse,
@@ -178,9 +179,11 @@ class ApiClient:
         ).encode("utf-8")
         return _parse(ConnectionResponse, await self._call("PUT", "/connections/email", body=raw))
 
-    async def oauth_start(self, channel: OAuthChannel) -> OAuthStartResponse:
+    async def oauth_start(
+        self, channel: OAuthChannel, body: OAuthStartRequest
+    ) -> OAuthStartResponse:
         path = f"/connections/{_segment(channel.value)}/oauth/start"
-        return _parse(OAuthStartResponse, await self._call("POST", path))
+        return _parse(OAuthStartResponse, await self._call("POST", path, body=_encode(body)))
 
     async def disconnect(self, channel: ConnectionChannel) -> None:
         await self._call("DELETE", f"/connections/{_segment(channel.value)}")

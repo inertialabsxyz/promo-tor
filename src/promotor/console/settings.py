@@ -36,3 +36,7 @@ class ConsoleSettings(BaseSettings):
     # The name of the organisation, for the venue field of the shell. Not a secret. The api has
     # no call that gives it, so it is a setting. Empty: the shell shows no venue field.
     organisation_name: str = Field(default="", max_length=80)
+    # The public address of the console, without a path. After the consent of X or Instagram,
+    # the api sends the browser back to its connections page (architecture §13, §20.3). Empty:
+    # the address of the request. Not a secret.
+    public_base_url: str = Field(default="", max_length=200, pattern=r"^(https?://[^/?#\s]+/?)?$")

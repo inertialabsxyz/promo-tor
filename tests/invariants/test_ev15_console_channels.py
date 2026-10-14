@@ -18,7 +18,7 @@ import pytest
 from sqlalchemy import func, select
 from tests.agenting import agent_on, propose, propose_new_post
 from tests.console.conftest import *  # noqa: F403  (the console fixtures)
-from tests.console.conftest import TESTER, ApiCalls, PageForm, console_routes
+from tests.console.conftest import CONSOLE_URL, TESTER, ApiCalls, PageForm, console_routes
 from tests.emailing import API_KEY, FROM_ADDRESS
 from tests.fakes.clock import FakeClock
 from tests.fakes.host import FakeHost
@@ -57,7 +57,9 @@ REF = "evt-1001"
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    return agent_on(instagram_settings(x_settings(settings)))
+    both = agent_on(instagram_settings(x_settings(settings)))
+    # The console's connections page is a permitted return address (architecture §13).
+    return both.model_copy(update={"oauth_return_origins": [CONSOLE_URL]})
 
 
 @pytest.fixture
@@ -164,18 +166,22 @@ async def test_the_connection_pages_make_the_calls_of_the_table(
         started = await submit(urls.CONNECTIONS, urls.connection_oauth_start(channel))
         assert started.status_code == 303
         request = reach.check(urls.CONNECTION_OAUTH_START, since, channel=channel)
-        assert request.content == b""
+        # The one field of the body is the console's connections page (§20.3).
+        assert json.loads(request.content) == {"return_url": CONSOLE_URL + urls.CONNECTIONS}
         # The browser goes to the platform, and the platform comes back to the api.
         assert started.headers["location"].startswith("https://")
         redirect_uri = httpx.URL(started.headers["location"]).params["redirect_uri"]
         assert redirect_uri.endswith(f"/v1/connections/{channel}/oauth/callback")
-    # The callback is the api's, with no key and no console in the way.
+    # The callback is the api's, with no key and no console in the way. It sends the browser
+    # back to the console's page, which then makes one call: `GET /v1/connections`.
     x_location = (await submit(urls.CONNECTIONS, urls.connection_oauth_start("x"))).headers[
         "location"
     ]
-    assert (
-        await callback(client, state_of(x_location), x.authorize(x_location))
-    ).status_code == 200
+    back = await callback(client, state_of(x_location), x.authorize(x_location))
+    assert back.status_code == 303
+    since = len(api_calls)
+    assert (await console.get(back.headers["location"])).status_code == 200
+    reach.check_read(urls.CONNECTIONS, since)
 
     for channel in ("email", "x"):
         since = len(api_calls)

@@ -3,6 +3,27 @@
 {% block title %}Connections{% endblock %}
 {% block meta %}<span>The channels that this organisation publishes to. A key or a token is never shown again after it is sent.</span>{% endblock %}
 {% block content %}
+{% if result %}
+{#- The result of a connection to X or Instagram, after the consent (architecture §20.3). -#}
+{% if result.connected %}
+<div class="notice result" role="status" id="connection-result" data-result="{{ result.code }}">
+  <p><strong>{{ result.headline }}</strong></p>
+  {% if result_connection %}
+  <dl class="facts">
+    <dt>Status</dt><dd>{{ status_label(result_connection.status.value, "connection") }}</dd>
+    <dt>Account</dt><dd>{{ result_connection.settings.get("username") or result_connection.account_ref }}</dd>
+    {% if result_connection.expires_at %}<dt>Expires</dt><dd>{{ date(result_connection.expires_at) }}</dd>{% endif %}
+  </dl>
+  {% endif %}
+</div>
+{% else %}
+<div class="alert result" role="alert" id="connection-result" data-result="{{ result.code }}">
+  <p class="alert-title">{{ result.headline }}</p>
+  {% for line in result.lines %}<p>{{ line }}</p>{% endfor %}
+  <p class="alert-code"><code>{{ result.code }}</code></p>
+</div>
+{% endif %}
+{% endif %}
 <div class="grid">
   {% for channel in channels %}
   {% set connection = connections.get(channel) %}
@@ -38,8 +59,7 @@
       <button type="submit"{% if not connection %} class="primary"{% endif %}>{{ "Connect " ~ channel_words(channel) ~ " again" if connection else "Connect " ~ channel_words(channel) }}</button>
     {% endcall %}
     <p class="hint guide">The button sends the browser to the platform. After the consent, the
-      platform does not send it back to this console. Come back here and load this page again to
-      see the new status.</p>
+      browser comes back to this page, and the page shows the result.</p>
     {% endif %}
 
     {% if connection %}

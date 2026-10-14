@@ -20,6 +20,8 @@ x-app: &app
     PROMOTOR_DATABASE_URL_DIRECT: postgresql+psycopg://promotor:promotor@db:5432/promotor
     PROMOTOR_ENABLED_CHANNELS: ${PROMOTOR_ENABLED_CHANNELS:-fake}
     PROMOTOR_PROMOKIT_BASE_URL: ${PROMOTOR_PROMOKIT_BASE_URL:-http://host.docker.internal:8001}
+    # After the consent of X or Instagram, the browser can go back to the local console.
+    PROMOTOR_OAUTH_RETURN_ORIGINS: ${PROMOTOR_OAUTH_RETURN_ORIGINS:-http://localhost:8080}
   extra_hosts:
     # Docker Desktop has this name already; on Linux it must be mapped.
     - "host.docker.internal:host-gateway"
@@ -94,6 +96,8 @@ services:
       PROMOTOR_CONSOLE_SESSION_SECRET: local-test-session-key-not-for-production
       # Optional: the name of the organisation, for the venue field of the shell. Not a secret.
       PROMOTOR_CONSOLE_ORGANISATION_NAME: ${PROMOTOR_CONSOLE_ORGANISATION_NAME:-}
+      # The address of the console in the browser: the return address after an OAuth consent.
+      PROMOTOR_CONSOLE_PUBLIC_BASE_URL: http://localhost:8080
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:

@@ -174,6 +174,7 @@ def create_app(
     app.state.api = api
     app.state.now = current_time
     app.state.organisation = settings.organisation_name
+    app.state.public_base_url = settings.public_base_url.rstrip("/")
 
     @app.middleware("http")
     async def log_request(
