@@ -203,9 +203,9 @@ async def test_a_revoked_token_fails_the_item_and_expires_the_connection(
 
     item = await get_item(client, org, post["id"])
     assert (item["status"], item["failure_code"]) == ("failed", "connection_expired")
-    assert item["failure_detail"] == (
-        "x rejected the access token (401 Unauthorized); connect X again"
-    )
+    assert item["failure_detail"] == "the x connection could not be refreshed; connect it again"
+    # The refresh token was tried before the connection was given up (#63).
+    assert len(x.of(TOKEN)) == 2
     connection = await x_connection(rt, org)
     assert connection is not None and connection.status == "expired"
     [listed] = (await client.get("/v1/connections", headers=org.headers)).json()["connections"]
@@ -219,6 +219,35 @@ async def test_a_revoked_token_fails_the_item_and_expires_the_connection(
     assert (item["status"], item["failure_code"]) == ("failed", "connection_expired")
     assert len(x.calls) == calls
     assert x.posts == []
+
+
+async def test_a_token_x_refuses_before_its_time_is_refreshed_and_the_post_goes_out(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    x: FakeX,
+    post: dict[str, Any],
+    clock: FakeClock,
+) -> None:
+    """A `401` with a refresh token that still works does not end the connection (#63)."""
+    x.end_access_tokens()
+
+    await tick(rt)
+
+    # X did not take the post; the tokens were refreshed, and the attempt is retried.
+    assert x.posts == []
+    assert len(x.of(TOKEN)) == 2
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
+    assert (await get_item(client, org, post["id"]))["status"] == "scheduled"
+
+    clock.advance(30)
+    await tick(rt)
+
+    item = await get_item(client, org, post["id"])
+    assert item["status"] == "published"
+    [created] = x.of(CREATE)[-1:]
+    assert created.headers["authorization"] == f"Bearer {x.issued_tokens[-2]}"
 
 
 async def test_a_post_fails_clearly_when_x_is_not_connected(
@@ -428,6 +457,14 @@ async def test_fetch_metrics_reports_a_rate_limit_and_a_revoked_token(
     x.respond(METRICS, error_response("rate_limited"))
     with pytest.raises(TransientError):
         await adapter.fetch_metrics(_published_ref(org, ref, clock))
+
+    # An access token X refuses before its time is refreshed; the connection stays (#63).
+    x.end_access_tokens()
+    with pytest.raises(TransientError):
+        await adapter.fetch_metrics(_published_ref(org, ref, clock))
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
+    assert await adapter.fetch_metrics(_published_ref(org, ref, clock)) is not None
 
     x.revoke_access()
     with pytest.raises(PermanentError) as revoked:

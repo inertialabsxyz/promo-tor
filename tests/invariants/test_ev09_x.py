@@ -225,12 +225,17 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
         clock.advance(rt.settings.publishing_timeout_seconds + 1)
         await tick(rt)
 
-        # 5. Refreshes: one that works, one X cannot answer, one X refuses.
+        # 5. Refreshes: one that works, one X cannot answer, one where X refuses the client,
+        #    one X refuses.
         clock.advance(timedelta(hours=1, minutes=50))
         await oauth.refresh_due(rt, clock.now())
         clock.advance(timedelta(hours=1, minutes=50))
         x.time_out(TOKEN, applied=False)
         await oauth.refresh_due(rt, clock.now())
+        clock.advance(oauth.refresh_retry_seconds(1))
+        x.respond(TOKEN, error_response("client_invalid"))
+        await oauth.refresh_due(rt, clock.now())
+        clock.advance(oauth.refresh_retry_seconds(2))
         x.respond(TOKEN, error_response("token_invalid"))
         await oauth.refresh_due(rt, clock.now())
         expired = await _post_due(recorder, event, "evt-9005")
@@ -281,7 +286,7 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
     assert f"location: {RETURN_URL}?channel=x&result=oauth_provider_unavailable" in responses
     assert f"location: {RETURN_URL}?channel=x&result=connected" in responses
     assert '<code id="result">connected</code>' in responses
-    assert "connect X again" in responses
+    assert "could not be refreshed; connect it again" in responses
     for event_name in (
         "oauth_started",
         "oauth_exchange_rejected",
@@ -295,6 +300,7 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
         "publish_outcome_unknown",
         "token_refreshed",
         "token_refresh_failed",
+        "token_refresh_client_rejected",
         "connection_unusable",
         "connection_disconnected",
     ):
@@ -303,6 +309,8 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
     assert "INSERT INTO oauth_states" in log_output
     assert "ReadTimeout" in log_output
     assert host.of_type("item.failed") and host.of_type("item.published")
+    # The host is told that the connection cannot be used, with no credential (#63).
+    assert host.of_type("connection.unusable")
     assert "connection.expired" in stored
 
     verifiers = pending + [

@@ -23,7 +23,7 @@ TABLES = {
     "organisations", "api_keys", "events", "campaigns", "campaign_items", "content_versions",
     "blobs", "approvals", "publish_attempts", "hosted_assets", "connections", "oauth_states",
     "webhook_outbox", "webhook_receipts", "audit_log", "sales_snapshots", "metric_samples",
-    "agent_runs", "proposals",
+    "agent_runs", "proposals", "metric_holds",
 }  # fmt: skip
 
 

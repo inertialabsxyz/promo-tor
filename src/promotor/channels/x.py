@@ -14,6 +14,9 @@ X's API, as documented at docs.x.com/x-api on 2026-10-03:
 - Errors are problem documents (`title`, `detail`, `type`, `status`). `401` means the token is
   not accepted; `429` is a rate limit, or a usage cap when its `type` says so.
 
+A `401` does not end the connection by itself: the tokens are refreshed first, and only a
+refresh that X refuses marks the connection `expired` (inertialabsxyz/promo-tor#63).
+
 X has no idempotency key. Exactly-once rests on asking first (EV-6): the time of the first
 attempt is saved in the checkpoint before anything is sent, and every later attempt looks for
 the approved text among the posts the account made since then. X also refuses a post whose text
@@ -44,10 +47,8 @@ from promotor.channels.base import (
     TransientError,
 )
 from promotor.connections import oauth
-from promotor.connections import service as connections
-from promotor.db.session import session_scope
 from promotor.runtime import Runtime
-from promotor.schemas.enums import ChannelName, ConnectionChannel, FailureCode, OAuthChannel
+from promotor.schemas.enums import ChannelName, FailureCode, OAuthChannel
 
 log = structlog.get_logger(__name__)
 
@@ -219,7 +220,7 @@ class XAdapter:
                     "x refused the post as a duplicate but does not list the earlier one yet"
                 )
             return found
-        body = await self._parse(request.organisation_id, response)
+        body = await self._parse(request.organisation_id, token, response)
         data = body.get("data")
         post_id = data.get("id") if isinstance(data, dict) else None
         if not isinstance(post_id, str) or not post_id.isdigit():
@@ -248,7 +249,7 @@ class XAdapter:
         )
         if response.status_code == 404:
             return None
-        body = await self._parse(published.organisation_id, response)
+        body = await self._parse(published.organisation_id, token, response)
         data = body.get("data")
         counts = data.get("public_metrics") if isinstance(data, dict) else None
         if not isinstance(counts, dict):
@@ -294,7 +295,7 @@ class XAdapter:
         if since is not None:
             params["start_time"] = since.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         response = await self._request(token, "GET", f"/2/users/{user_id}/tweets", params=params)
-        body = await self._parse(request.organisation_id, response)
+        body = await self._parse(request.organisation_id, token, response)
         posts = body.get("data")
         for post in posts if isinstance(posts, list) else []:
             if not isinstance(post, dict) or not is_same_text(request.content["text"], post):
@@ -320,8 +321,11 @@ class XAdapter:
         # Any other transport error (a read timeout) is left to propagate: X may have acted on
         # the request, so the outcome is unknown and recovery asks before retrying.
 
-    async def _parse(self, organisation_id: uuid.UUID, response: httpx.Response) -> dict[str, Any]:
-        """The JSON object of a successful response; otherwise the error it stands for."""
+    async def _parse(
+        self, organisation_id: uuid.UUID, token: str, response: httpx.Response
+    ) -> dict[str, Any]:
+        """The JSON object of a successful response; otherwise the error it stands for. `token`
+        is the access token the request was sent with."""
         status = response.status_code
         body = _problem(response)
         if response.is_success:
@@ -330,23 +334,16 @@ class XAdapter:
         answer = f"{status} {title}".strip()
         message = f"x answered {answer}: {detail}" if detail else f"x answered {answer}"
         if status == 401:
-            await self._expire(organisation_id)
-            raise PermanentError(
-                FailureCode.CONNECTION_EXPIRED,
-                f"x rejected the access token ({answer}); connect X again",
-            )
+            # X did not act on the request. The refresh token can still be good: it is tried
+            # before the connection is given up. A refused refresh raises `connection_expired`.
+            await oauth.renew_rejected(self.rt, organisation_id, OAuthChannel.X, token)
+            raise TransientError(f"x rejected the access token ({answer}); it was refreshed")
         if status == 429 and _USAGE_CAPPED in str(body.get("type") or ""):
             # Not a rate limit: no retry inside the grace window can pass a spending cap.
             raise PermanentError(FailureCode.CHANNEL_ERROR, message)
         if status == 429 or status >= 500:
             raise TransientError(message)
         raise PermanentError(FailureCode.CHANNEL_ERROR, message)
-
-    async def _expire(self, organisation_id: uuid.UUID) -> None:
-        """Mark the connection `expired`, in a transaction of its own: the caller is about to
-        raise, and the mark must outlive that (FR-7)."""
-        async with session_scope(self.rt.sessionmaker) as session:
-            await connections.mark_expired(self.rt, session, organisation_id, ConnectionChannel.X)
 
 
 def _problem(response: httpx.Response) -> dict[str, Any]:

@@ -97,6 +97,8 @@ async def wait_for_background() -> None:
     if pending:
         await asyncio.gather(*pending, return_exceptions=True)
     _background.clear()
+    # A refresh outlives a task that a time limit cancelled: it is not stopped half-way.
+    await oauth.wait_for_refreshes()
 
 
 async def run(rt: Runtime, stop: asyncio.Event) -> None:

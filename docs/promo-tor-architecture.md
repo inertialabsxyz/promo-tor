@@ -215,20 +215,21 @@ columns hold `MultiFernet` ciphertext.
 | `approvals` | item_id, version_id, content_hash, approved_by, approved_at, voided_at, void_reason | FR-3 |
 | `publish_attempts` | item_id, version_id, attempt_no, idempotency_key, checkpoint (jsonb), started_at, finished_at, outcome, error | FR-5, EV-6 |
 | `hosted_assets` | campaign_id, item_id, kind (`landing`, `poster_png`, `poster_jpeg`, `ended_page`, `cancelled_page`), key, public_url, sha256, expires_at, removed_at | FR-8, FR-9 |
-| `connections` | organisation_id, channel (`email`, `x`, `instagram`; unique per org), status (`connected`, `expired`, `revoked`), credentials_enc, scopes, account_ref, settings (jsonb), expires_at | FR-7 |
+| `connections` | organisation_id, channel (`email`, `x`, `instagram`; unique per org), status (`connected`, `expired`, `revoked`), credentials_enc, scopes, account_ref, settings (jsonb), expires_at, refresh_failures, refresh_retry_at | FR-7 |
 | `oauth_states` | state, organisation_id, channel, verifier_enc, return_url, expires_at | OAuth round trip |
 | `webhook_outbox` | organisation_id, event_type, payload (jsonb), status (`pending`, `delivered`, `failed`), attempts, next_attempt_at | FR-13 |
 | `webhook_receipts` | organisation_id, delivery_id (unique per org), received_at | inbound de-duplication |
 | `audit_log` | organisation_id, campaign_id, item_id, action, actor_type (`staff`, `host`, `system`, `agent`), actor_ref, detail (jsonb), at | FR-14 |
 | `sales_snapshots` | event_id, tickets_sold, capacity, as_of | FR-15 |
 | `metric_samples` | item_id, source, metrics (jsonb of aggregate integers), collected_at | FR-15 |
+| `metric_holds` | item_id (unique), channel (`email`, `x`, `instagram` or null), failure_code, held_at, retry_at | FR-15 |
 | `agent_runs` | campaign_id, trigger, status (`pending`, `running`, `ok`, `error`, `timeout`, `budget`), not_before, started_at, finished_at, model, input_tokens, output_tokens, cost_usd, error | FR-16, NFR-8 |
 | `proposals` | campaign_id, agent_run_id, kind (`new_post`, `reschedule`, `rewrite`, `pause`), status (`open`, `accepted`, `rejected`, `expired`), target_item_id, replaces_item_id, platform, proposed_content (jsonb), proposed_content_hash, proposed_scheduled_at, rationale, evidence (jsonb), base_version_id, base_scheduled_at, facts_version, event_status, decided_by, decided_at, reject_reason, expire_reason | FR-17, FR-18 |
 
-Every table also has `created_at`, except the five whose rows already record when they were
+Every table also has `created_at`, except the six whose rows already record when they were
 written (`approvals.approved_at`, `publish_attempts.started_at`, `webhook_receipts.received_at`,
-`audit_log.at`, `metric_samples.collected_at`). `events` and `connections` add `updated_at`;
-`webhook_outbox` adds `last_error` and `delivered_at`. A
+`audit_log.at`, `metric_samples.collected_at`, `metric_holds.held_at`). `events` and
+`connections` add `updated_at`; `webhook_outbox` adds `last_error` and `delivered_at`. A
 partial unique index allows one standing (not voided) approval per item, and one pending
 `agent_runs` row per campaign and trigger (§14.2).
 
@@ -443,7 +444,9 @@ items, the host is told which (FR-6).
 Events are written to `webhook_outbox` in the same transaction as the change that caused them,
 and delivered by the worker with exponential back-off. Types: `item.published`, `item.failed`,
 `item.needs_reapproval`, `items.paused`, `published_items.affected`, `proposal.created`,
-`proposal.expired`. Payloads carry IDs, statuses and URLs only.
+`proposal.expired`, `connection.unusable`. Payloads carry IDs, statuses and URLs only.
+`connection.unusable` is sent one time when a connection becomes `expired` or `revoked`, with
+`{"channel", "status"}`, so that staff see it before a post on the channel fails (§13).
 
 The body is `{ "id", "type", "created_at", "data" }`. Delivery is at-least-once, so the host
 de-duplicates on `id`. The delay after the n-th failed attempt is `30s × 2^(n-1)`, capped at one
@@ -770,12 +773,28 @@ class ChannelAdapter(Protocol):
   the long-lived token is stored.
 - `refresh_due` refreshes tokens near expiry (fifteen minutes before). A refresh that fails
   marks the connection `expired`; items due on that channel then fail with `connection_expired`
-  (FR-7). "Fails" means the platform refused the refresh token. A refresh the platform could not
-  answer (no answer, a rate limit, a `5xx`) leaves the connection `connected` and is tried again
-  on the next tick. Both are counted (NFR-5). A refresh holds the connection's row lock, because
-  a refresh token works once. An adapter about to call the platform also refreshes a token that
-  is at its end (`oauth.fresh_credentials`), so a worker that was down for longer than a token
-  lasts does not fail the first item it publishes.
+  (FR-7), and the host gets `connection.unusable` (§8.2). "Fails" means the platform refused the
+  refresh token (X: a `400`; Instagram: code `190` or `102`). This is logged one time, with the
+  platform's answer: an `expired` connection is not refreshed again.
+- A refresh that can be tried again leaves the connection `connected`: the platform did not
+  answer, or answered with a rate limit or a `5xx`; or it refused promo-tor's own client (a `401`,
+  or `invalid_client` or `unauthorized_client`), which is a fault of the deployment's client ID or
+  secret, not of the refresh token. The failure is counted (NFR-5) and logged, the second kind as
+  an error. `refresh_failures` counts the failures in a row and `refresh_retry_at` is the time
+  of the next try: 1 minute after the first failure, doubled for each next one, at most 1 hour.
+  Neither `refresh_due` nor an adapter tries before that time. A successful refresh or a new
+  connect sets both back.
+- A refresh holds the connection's row lock, and stores the new tokens in the transaction that
+  holds it, because a refresh token works once: two refreshes at the same time, in one process
+  or in two, ask the platform once. A refresh is not stopped by the cancellation of its caller
+  (a shutdown, a time limit): once the platform has answered, its new tokens are the only ones
+  that work, so they are stored. The api and the worker wait for such a refresh before they
+  stop. A refresh whose answer is lost (a read timeout after X has
+  issued new tokens) cannot be repaired: the next refresh is refused, and staff connect again.
+- An adapter about to call the platform also refreshes a token that is at its end
+  (`oauth.fresh_credentials`), so a worker that was down for longer than a token lasts does not
+  fail the first item it publishes. An adapter that the platform answers with a `401` refreshes
+  the tokens (`oauth.renew_rejected`) before it gives up the connection (§19 item 32).
 - A connection that is `expired` or `revoked` (the platform says access was withdrawn) is not
   used until it is connected again, which replaces its credentials. Disconnecting deletes the
   connection and its credentials; items due on that channel then fail with `connection_missing`.
@@ -800,6 +819,13 @@ when the adapter is built (requirements §9). Checked for X and for Instagram on
 - **Channels.** `collect_due` calls `fetch_metrics` for each published item every
   `Settings.metrics_refresh_seconds`, for `Settings.metrics_window_days` after publishing. An
   adapter that fails or has no metrics is skipped; the other items are still collected.
+- A collection that fails is logged one time and puts the item on hold (`metric_holds`), so the
+  worker does not repeat it at each tick. A `PermanentError` (the connection is `expired` or
+  missing, or the platform refuses the call) cannot pass by itself: it is logged as one line with
+  its `failure_code` and no traceback, and the item waits until the organisation's connection to
+  the item's channel changes (its `updated_at` is later than `held_at`: a new connect, or a token
+  refresh). Any other failure is tried again after `Settings.metrics_refresh_seconds`. A sample
+  that is stored ends the hold. A hold holds no metric value and no text of the platform.
 - Stored metrics are aggregate integers. A payload with any other shape is rejected (EV-10): a
   sales report by the request schema, and a channel sample by `metrics.service.aggregate_integers`
   — a flat mapping of names to non-negative integers. A sample that has one value of any other
@@ -1166,8 +1192,11 @@ These go beyond what the requirements state. Each is built as described unless c
     as the publication; if X does not list it yet, the attempt is retried. So a post staff made
     by hand with the same text counts as the item's publication. A create that X took without
     returning an ID is handled the same way: the next attempt finds the post.
-32. **Which X answers end the connection.** A `401` on any API call marks the connection
-    `expired` and fails the item with `connection_expired`; so does a refresh X refuses. A
+32. **Which X answers end the connection.** A `401` on any API call refreshes the tokens
+    first (inertialabsxyz/promo-tor#63): X did not act on the call, and the refresh token can
+    still be good. If the refresh works, the call is tried again (the item stays `scheduled`).
+    If X refuses the refresh too, the connection becomes `expired` and the item fails with
+    `connection_expired`; so does a refresh X refuses at any other time. A
     `403` (other than duplicate content) or another `4xx` is `channel_error` and leaves the
     connection `connected`. A `429` or a `5xx` is retried within the grace window. `revoked` is
     not used for X: X answers a withdrawn grant and an expired token alike.
@@ -1318,15 +1347,15 @@ These go beyond what the requirements state. Each is built as described unless c
     organisation needs an API to change it. One deployment serves the hosts that its operator
     knows, so one list is sufficient. Add a list for each organisation if one deployment serves
     hosts on different origins.
-71. **The fixed text of the public pages is in the language of the organisation** (§5, §12;
-    decided in inertialabsxyz/promo-tor#58). The event has no language, in the ticket system or
-    in promo-tor, and Efímera has one language for its public, so the language is one setting
-    for each organisation: `en` or `es`. A language for each event is not necessary now. It is
-    not a tracked fact: a change applies to new landing content only, and an unpublished page
-    gets the new language with a regeneration of the landing asset. The "ended" and "cancelled"
-    pages are not approved, so they use the language that the organisation has when they are
-    made. The text that promo-kit writes is in the language of the event's description, and is
-    not part of this rule.
+71. **A connection is given up only when its grant is refused** (§13;
+    inertialabsxyz/promo-tor#63). On 2026-10-09 an X connection became `expired` some time after
+    a good post, and the log of that time no longer exists, so the cause is not known. The
+    possible causes are: X refused promo-tor's client after a change of secrets; a refresh whose
+    answer was lost; a cancelled refresh; a `401` on an API call. Thus a refused client, a
+    passing fault and a `401` keep the connection and are tried again, with a wait that grows;
+    a cancelled refresh still stores its tokens; and only a refused refresh token ends the
+    connection, with one log line that gives X's answer. Staff are told by `connection.unusable`,
+    and the metrics job stops for the items of the channel until the connection changes.
 
 ---
 

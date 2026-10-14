@@ -50,6 +50,7 @@ is stored, so the callback is not an open redirect, and the address it sends the
 no token, code or state.
 """
 
+import asyncio
 import base64
 import hashlib
 import secrets
@@ -92,6 +93,10 @@ STATE_TTL_SECONDS = 600
 REFRESH_MARGIN_SECONDS = 900
 # An adapter about to use a token refreshes it first if it has less than this left.
 USE_MARGIN_SECONDS = 60
+# After a refresh that failed and can be tried again: the wait before the next try, doubled for
+# each failure in a row, up to the maximum.
+REFRESH_RETRY_BASE_SECONDS = 60
+REFRESH_RETRY_MAX_SECONDS = 3600
 REQUEST_TIMEOUT_SECONDS = 30.0
 # The longest `state` and `code` that the callback reads. A longer one is not a value that
 # promo-tor or the platform gave.
@@ -129,6 +134,9 @@ _ACCOUNT_TYPE_SHOWN_LENGTH = 64
 # limit (1, 2, 4, 17, 32, 341, 613).
 _GRAPH_TOKEN_REJECTED = frozenset({102, 190})
 _GRAPH_PASSING = frozenset({1, 2, 4, 17, 32, 341, 613})
+# OAuth errors that refuse the client, not the grant (RFC 6749 §5.2). X answers a wrong client
+# secret, or none, with `401 unauthorized_client`.
+_CLIENT_REFUSALS = frozenset({"invalid_client", "unauthorized_client"})
 
 
 @dataclass(frozen=True)
@@ -150,6 +158,11 @@ class Account:
 
 class GrantRejected(Exception):
     """The platform refused the code or the token: only connecting again fixes it."""
+
+
+class ClientRejected(Exception):
+    """The platform refused promo-tor's own client (its ID or secret), not the grant: the
+    deployment's settings are wrong, and the tokens can still be good."""
 
 
 class ProviderUnavailable(Exception):
@@ -304,6 +317,8 @@ def _refusal(response: httpx.Response) -> Exception:
     answer = f"{response.status_code} {name}" if isinstance(name, str) else response.status_code
     if response.status_code == 429 or response.status_code >= 500:
         return ProviderUnavailable(f"answered {answer}")
+    if response.status_code == 401 or name in _CLIENT_REFUSALS:
+        return ClientRejected(f"answered {answer}")
     return GrantRejected(f"answered {answer}")
 
 
@@ -647,7 +662,7 @@ async def complete(
     try:
         tokens = await provider.exchange(rt, code=code, redirect_uri=uri, verifier=verifier)
         account = await provider.account(rt, tokens)
-    except GrantRejected as exc:
+    except (GrantRejected, ClientRejected) as exc:
         log.warning("oauth_exchange_rejected", channel=channel.value, error=str(exc))
         raise ValidationFailed("oauth_exchange_failed", {"channel": channel.value}) from None
     except ProviderUnavailable as exc:
@@ -738,8 +753,8 @@ def _return_to(
 
 
 async def refresh_due(rt: Runtime, now: datetime) -> None:
-    """Periodic task: refresh tokens near expiry; a failed refresh marks the connection
-    `expired`."""
+    """Periodic task: refresh tokens near expiry. A refresh that the platform refuses marks the
+    connection `expired`; one that can be tried again waits for its `refresh_retry_at`."""
     horizon = now + timedelta(seconds=REFRESH_MARGIN_SECONDS)
     async with rt.sessionmaker() as session:
         due = (
@@ -749,13 +764,16 @@ async def refresh_due(rt: Runtime, now: datetime) -> None:
                     Connection.status == ConnectionStatus.CONNECTED.value,
                     Connection.channel.in_([channel.value for channel in PROVIDERS]),
                     Connection.expires_at <= horizon,
+                    Connection.refresh_retry_at.is_(None) | (Connection.refresh_retry_at <= now),
                 )
                 .order_by(Connection.expires_at)
             )
         ).all()
     for organisation_id, channel in due:
         try:
-            await _refresh(rt, organisation_id, OAuthChannel(channel), REFRESH_MARGIN_SECONDS)
+            await _refresh(
+                rt, organisation_id, OAuthChannel(channel), margin_seconds=REFRESH_MARGIN_SECONDS
+            )
         except (PermanentError, TransientError):
             # Counted and logged where it happened; the next connection is still refreshed.
             continue
@@ -775,7 +793,17 @@ async def fresh_credentials(
         )
     if not _expires_within(connection, rt.clock.now(), USE_MARGIN_SECONDS):
         return connection, credentials
-    return await _refresh(rt, organisation_id, channel, USE_MARGIN_SECONDS)
+    return await _refresh(rt, organisation_id, channel, margin_seconds=USE_MARGIN_SECONDS)
+
+
+async def renew_rejected(
+    rt: Runtime, organisation_id: uuid.UUID, channel: OAuthChannel, access_token: str
+) -> None:
+    """Refresh the tokens after the platform refused `access_token` before its time. Nothing is
+    asked if the stored access token is already another one (refreshed by someone else). Raises
+    `PermanentError` (`connection_expired`) if the platform refuses the refresh too, and
+    `TransientError` if the refresh can be tried again."""
+    await _refresh(rt, organisation_id, channel, rejected_token=access_token)
 
 
 def _expires_within(connection: Connection, now: datetime, seconds: int) -> bool:
@@ -784,14 +812,75 @@ def _expires_within(connection: Connection, now: datetime, seconds: int) -> bool
     return connection.expires_at <= now + timedelta(seconds=seconds)
 
 
+def refresh_retry_seconds(failures: int) -> int:
+    """The wait after `failures` refreshes in a row that can be tried again: 1, 2, 4 … ≤ 60 min."""
+    return int(
+        min(REFRESH_RETRY_BASE_SECONDS * 2 ** max(failures - 1, 0), REFRESH_RETRY_MAX_SECONDS)
+    )
+
+
+# The refreshes that are running (see `_refresh`).
+_refreshes: set[asyncio.Future[Any]] = set()
+
+
 async def _refresh(
-    rt: Runtime, organisation_id: uuid.UUID, channel: OAuthChannel, margin_seconds: int
+    rt: Runtime,
+    organisation_id: uuid.UUID,
+    channel: OAuthChannel,
+    *,
+    margin_seconds: int | None = None,
+    rejected_token: str | None = None,
+) -> tuple[Connection, dict[str, Any]]:
+    """Refresh one connection's tokens. Once the platform has answered, its new tokens are the
+    only ones that work, so the refresh goes on to store them even if the caller is cancelled
+    (a shutdown, a time limit)."""
+    task = asyncio.ensure_future(
+        _refresh_locked(
+            rt,
+            organisation_id,
+            channel,
+            margin_seconds=margin_seconds,
+            rejected_token=rejected_token,
+        )
+    )
+    # The event loop keeps only a weak reference to a task: this set keeps a refresh whose
+    # caller was cancelled until it ends, and lets a shutdown wait for it (`wait_for_refreshes`).
+    _refreshes.add(task)
+    task.add_done_callback(_refresh_done)
+    return await asyncio.shield(task)
+
+
+def _refresh_done(task: asyncio.Future[Any]) -> None:
+    _refreshes.discard(task)
+    # A caller that was cancelled does not read the result: this reads it, so that asyncio does
+    # not report it as an error that nobody saw.
+    if not task.cancelled():
+        task.exception()
+
+
+async def wait_for_refreshes() -> None:
+    """Wait for the refreshes that are still running, also those whose caller was cancelled, so
+    that a shutdown does not close the database or the HTTP client under them."""
+    pending = [task for task in _refreshes if not task.done()]
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
+async def _refresh_locked(
+    rt: Runtime,
+    organisation_id: uuid.UUID,
+    channel: OAuthChannel,
+    *,
+    margin_seconds: int | None,
+    rejected_token: str | None,
 ) -> tuple[Connection, dict[str, Any]]:
     """Refresh one connection's tokens, holding its row lock: X's refresh tokens work once, so
-    two refreshes must never run side by side."""
+    two refreshes must never run side by side, in one process or in two. The new tokens are
+    stored in the transaction that holds the lock."""
     provider = _provider(channel)
     store_channel = ConnectionChannel(channel.value)
     rejected: str | None = None
+    failed: str | None = None
     async with session_scope(rt.sessionmaker) as session:
         await session.execute(
             select(Connection.id)
@@ -804,16 +893,48 @@ async def _refresh(
         connection, credentials = await service.load_credentials(
             rt, session, organisation_id, store_channel
         )
-        if not _expires_within(connection, rt.clock.now(), margin_seconds):
+        now = rt.clock.now()
+        if rejected_token is not None:
+            needed = credentials.get("access_token") == rejected_token
+        else:
+            needed = _expires_within(connection, now, margin_seconds or 0)
+        if not needed:
             # Refreshed by someone else while this waited for the lock.
             return connection, credentials
+        if connection.refresh_retry_at is not None and connection.refresh_retry_at > now:
+            # The last refresh failed: it is not tried again before its time.
+            raise TransientError(
+                f"the {channel.value} token refresh is tried again at "
+                f"{connection.refresh_retry_at.isoformat()}"
+            )
         try:
             tokens = await provider.refresh(rt, credentials)
-        except ProviderUnavailable as exc:
-            # The tokens may still be good: try again on the next tick.
+        except (ProviderUnavailable, ClientRejected) as exc:
+            # The tokens may still be good: tried again after a wait that grows.
+            failures = connection.refresh_failures + 1
+            retry_at = now + timedelta(seconds=refresh_retry_seconds(failures))
+            await service.record_refresh_failure(
+                rt, session, organisation_id, store_channel, retry_at
+            )
             TOKEN_REFRESH_FAILURES.labels(channel=channel.value).inc()
-            log.warning("token_refresh_failed", channel=channel.value, error=str(exc))
-            raise TransientError(f"the {channel.value} token could not be refreshed") from None
+            failed = str(exc)
+            if isinstance(exc, ClientRejected):
+                # Not the connection's fault: the deployment's client ID or secret is refused.
+                log.error(
+                    "token_refresh_client_rejected",
+                    channel=channel.value,
+                    error=failed,
+                    failures=failures,
+                    retry_at=retry_at.isoformat(),
+                )
+            else:
+                log.warning(
+                    "token_refresh_failed",
+                    channel=channel.value,
+                    error=failed,
+                    failures=failures,
+                    retry_at=retry_at.isoformat(),
+                )
         except GrantRejected as exc:
             rejected = str(exc)
             await service.mark_expired(rt, session, organisation_id, store_channel)
@@ -831,9 +952,13 @@ async def _refresh(
             )
             log.info("token_refreshed", channel=channel.value)
             return connection, {**credentials, **tokens.credentials}
-    # Committed as `expired` before this is raised (FR-7).
+    if failed is not None:
+        # Committed with its retry time before this is raised.
+        raise TransientError(f"the {channel.value} token could not be refreshed: {failed}")
+    # Committed as `expired` before this is raised (FR-7). Logged once: an expired connection
+    # is not refreshed again.
     TOKEN_REFRESH_FAILURES.labels(channel=channel.value).inc()
-    log.warning("token_refresh_failed", channel=channel.value, error=rejected)
+    log.warning("token_refresh_failed", channel=channel.value, error=rejected, final=True)
     raise PermanentError(
         FailureCode.CONNECTION_EXPIRED,
         f"the {channel.value} connection could not be refreshed; connect it again",

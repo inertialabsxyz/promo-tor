@@ -26,6 +26,7 @@ from promotor.api.routes import (
     sales,
     schedule,
 )
+from promotor.connections import oauth
 from promotor.db.session import wait_for_database
 from promotor.observability import bind_correlation_id, configure_logging
 from promotor.runtime import Runtime, build_runtime
@@ -64,6 +65,8 @@ def create_app(runtime: Runtime | None = None) -> FastAPI:
         try:
             yield
         finally:
+            # A refresh whose request was cancelled still stores its tokens (architecture §13).
+            await oauth.wait_for_refreshes()
             if owned:
                 await rt.aclose()
 

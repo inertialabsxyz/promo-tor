@@ -347,6 +347,10 @@ class Connection(Base):
     account_ref: Mapped[str | None]
     settings: Mapped[dict[str, Any]] = mapped_column(default=dict)
     expires_at: Mapped[datetime | None]
+    # Refreshes in a row that failed and can be tried again, and when the next one is due
+    # (architecture §13). A successful refresh or a new connect sets them back.
+    refresh_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    refresh_retry_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = _created_at()
     updated_at: Mapped[datetime] = _created_at()
 
@@ -458,6 +462,30 @@ class MetricSample(Base):
     source: Mapped[str]
     metrics: Mapped[dict[str, Any]]
     collected_at: Mapped[datetime]
+
+
+class MetricHold(Base):
+    """A published item whose metrics are not collected for now (architecture §14.1).
+
+    With `retry_at`, the collection failed and can be tried again at that time. Without it, the
+    failure cannot pass by itself: the item waits until the organisation's connection to
+    `channel` changes (`connections.updated_at` later than `held_at`).
+    """
+
+    __tablename__ = "metric_holds"
+    __table_args__ = (
+        CheckConstraint(_in("channel", ConnectionChannel, nullable=True), name="channel"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    # One hold per item.
+    item_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("campaign_items.id", ondelete="CASCADE"), unique=True
+    )
+    channel: Mapped[str | None]
+    failure_code: Mapped[str | None]
+    held_at: Mapped[datetime]
+    retry_at: Mapped[datetime | None]
 
 
 class AgentRun(Base):
