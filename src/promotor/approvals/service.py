@@ -89,6 +89,7 @@ async def approve(
     facts_version: int,
     actor: Actor,
     allow_sold_out: bool = False,
+    publish_now: bool = False,
 ) -> Approval:
     """Approve the item's current content for `actor`.
 
@@ -99,6 +100,10 @@ async def approve(
     Once an event has sold out, nothing more is approved for it directly (`409`). The one way in
     is an accepted proposal — the sold-out replacement (FR-19) — whose acceptance passes
     `allow_sold_out=True`.
+
+    An item whose slot has passed is not approved (`409 slot_passed`): it would stay `approved`
+    and never go out. Staff give it a new slot first, or approve it with `publish_now`, which
+    makes its slot now (architecture §6).
     """
     if actor.ref is None:
         raise Conflict("approver_required", "an approval must name the approver (X-Actor)")
@@ -127,6 +132,9 @@ async def approve(
             "facts_changed",
             {"current_facts_version": event.facts_version, "given_facts_version": facts_version},
         )
+    now = rt.clock.now()
+    if not publish_now:
+        scheduler.check_slot_not_passed(item, now)
 
     try:
         violations = await registry.adapter_for(rt, item).validate(version.content)
@@ -142,7 +150,6 @@ async def approve(
             ],
         )
 
-    now = rt.clock.now()
     await void_for_item(session, item.id, reason=VOID_SUPERSEDED, now=now)
     approval = Approval(
         item_id=item.id,
@@ -167,10 +174,11 @@ async def approve(
             "version_id": str(version.id),
             "content_hash": version.content_hash,
             "facts_version": event.facts_version,
+            **({"publish_now": True} if publish_now else {}),
         },
     )
     # Gives the item its slot, or moves it straight to `scheduled` if it already has one.
-    await scheduler.on_approved(rt, session, item.id)
+    await scheduler.on_approved(rt, session, item.id, publish_now=publish_now)
     await session.flush()
     log.info("item_approved", item_id=str(item.id), content_hash=version.content_hash)
     return approval

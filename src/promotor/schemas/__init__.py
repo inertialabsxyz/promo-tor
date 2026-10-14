@@ -35,7 +35,7 @@ from promotor.schemas.proposals import (
     ProposalResponse,
 )
 from promotor.schemas.sales import SalesSnapshotRequest, SalesSnapshotResponse
-from promotor.schemas.schedule import CancelPendingResponse, ScheduleRequest
+from promotor.schemas.schedule import CancelPendingResponse, ResumeRequest, ScheduleRequest
 
 REQUEST_MODELS: tuple[type[RequestModel], ...] = (
     CampaignCreateRequest,
@@ -46,6 +46,7 @@ REQUEST_MODELS: tuple[type[RequestModel], ...] = (
     ApproveRequest,
     EventChangeRequest,
     ScheduleRequest,
+    ResumeRequest,
     EmailConnectionRequest,
     OAuthStartRequest,
     SalesSnapshotRequest,
@@ -107,6 +108,7 @@ __all__ = [
     "RegenerateRequest",
     "RequestModel",
     "ResponseModel",
+    "ResumeRequest",
     "SalesSnapshotRequest",
     "SalesSnapshotResponse",
     "ScheduleRequest",

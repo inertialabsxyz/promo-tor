@@ -69,6 +69,8 @@ class SlotSource(StrEnum):
     OVERRIDE = "override"
     ON_APPROVAL = "on_approval"
     NONE = "none"
+    # The default slot had already passed when it was computed: staff give a time.
+    PASSED = "passed"
 
 
 class ItemOrigin(StrEnum):

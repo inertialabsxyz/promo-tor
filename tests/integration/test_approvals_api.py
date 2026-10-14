@@ -271,7 +271,7 @@ async def test_approval_calls_the_schedulers_on_approved_hook(
 
     seen: list[str] = []
 
-    async def on_approved(rt: Any, session: Any, item_id: Any) -> None:
+    async def on_approved(rt: Any, session: Any, item_id: Any, publish_now: bool = False) -> None:
         seen.append(str(item_id))
 
     monkeypatch.setattr(scheduler, "on_approved", on_approved)

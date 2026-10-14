@@ -36,6 +36,7 @@ from promotor.promokit.client import (
     SocialAsset,
 )
 from promotor.runtime import Runtime
+from promotor.scheduler import offsets
 from promotor.scheduler import service as scheduler
 from promotor.schemas.campaigns import (
     ApprovalResponse,
@@ -54,6 +55,7 @@ from promotor.schemas.enums import (
     EventStatus,
     ItemKind,
     ItemOrigin,
+    ItemStatus,
     Platform,
     SlotSource,
     Variant,
@@ -866,7 +868,7 @@ async def derive_for_changed_facts(
 
 
 async def item_responses(
-    session: AsyncSession, items: Sequence[CampaignItem]
+    session: AsyncSession, items: Sequence[CampaignItem], now: datetime
 ) -> list[ItemResponse]:
     """Items as the API returns them: with current content, its hash and the latest approval."""
     version_ids = [item.current_version_id for item in items if item.current_version_id]
@@ -916,6 +918,7 @@ async def item_responses(
                 depends_on=list(item.depends_on),
                 scheduled_at=item.scheduled_at,
                 slot_source=item.slot_source,
+                slot_passed=_slot_passed(item, now),
                 paused_from=item.paused_from,
                 published_ref=item.published_ref,
                 published_url=item.published_url,
@@ -933,9 +936,22 @@ async def item_responses(
     return responses
 
 
-async def item_response(session: AsyncSession, item: CampaignItem) -> ItemResponse:
+async def item_response(session: AsyncSession, item: CampaignItem, now: datetime) -> ItemResponse:
     await session.flush()
-    return (await item_responses(session, [item]))[0]
+    return (await item_responses(session, [item], now))[0]
+
+
+def _slot_passed(item: CampaignItem, now: datetime) -> bool:
+    """An item that waits for staff because its slot can no longer be used (architecture §6).
+
+    A `scheduled` item is left out: the pipeline publishes it inside the grace window, or fails
+    it with `missed_slot`.
+    """
+    return (
+        lifecycle.is_pending(item)
+        and lifecycle.status_of(item) != ItemStatus.SCHEDULED
+        and offsets.slot_has_passed(item.scheduled_at, item.slot_source, now)
+    )
 
 
 def _approval_response(approval: Approval, version: ContentVersion | None) -> ApprovalResponse:
@@ -967,8 +983,10 @@ def campaign_summary(campaign: Campaign, event: Event) -> CampaignSummary:
     )
 
 
-async def campaign_response(session: AsyncSession, campaign: Campaign) -> CampaignResponse:
+async def campaign_response(
+    session: AsyncSession, campaign: Campaign, now: datetime
+) -> CampaignResponse:
     await session.flush()
     event = await session.get_one(Event, campaign.event_id)
-    items = await item_responses(session, await list_items(session, campaign.id))
+    items = await item_responses(session, await list_items(session, campaign.id), now)
     return CampaignResponse(**campaign_summary(campaign, event).model_dump(), items=items)
