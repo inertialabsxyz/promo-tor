@@ -174,7 +174,7 @@ def test_no_model_has_a_field_for_recipient_personal_data() -> None:
 
 
 def test_no_table_has_a_column_for_recipient_personal_data() -> None:
-    assert len(Base.metadata.tables) == 19
+    assert len(Base.metadata.tables) == 20
     for table in Base.metadata.tables.values():
         assert not PII_NAME.search(table.name), table.name
         for column in table.columns:

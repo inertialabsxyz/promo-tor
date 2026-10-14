@@ -4,6 +4,7 @@ The round trip, the state and the refresh loop are channel-neutral (`connections
 the first provider. X itself is `FakeX` behind `httpx.MockTransport`.
 """
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -13,7 +14,7 @@ from sqlalchemy import func, select
 from tests.fakes.clock import FakeClock
 from tests.fakes.host import FakeHost
 from tests.fakes.promokit import FakePromoKit
-from tests.fakes.x import CLIENT_ID, CLIENT_SECRET, CREATE, TOKEN, FakeX
+from tests.fakes.x import CLIENT_ID, CLIENT_SECRET, CREATE, TOKEN, FakeX, error_response
 from tests.helpers import Org, get_item, make_org
 from tests.scheduling import audit_actions, metric, tick
 from tests.xposting import (
@@ -37,6 +38,7 @@ from promotor.connections import crypto, oauth, service
 from promotor.db.models import OAuthState
 from promotor.runtime import Runtime
 from promotor.schemas.enums import ConnectionChannel, OAuthChannel
+from promotor.webhooks import outbound
 
 REFRESH_FAILURES = "promotor_token_refresh_failures_total"
 
@@ -521,6 +523,10 @@ async def test_a_refused_refresh_expires_the_connection_and_the_next_due_item_fa
     # Counted (NFR-5) and audited.
     assert metric(REFRESH_FAILURES, channel="x") == failures_before + 1
     assert "connection.expired" in await audit_actions_of(client, org)
+    # The host is told, so staff see it before a post fails (#63).
+    await outbound.deliver_due(rt, clock.now())
+    [notice] = host.of_type("connection.unusable")
+    assert notice["data"] == {"channel": "x", "status": "expired"}
     [listed] = (await client.get("/v1/connections", headers=org.headers)).json()["connections"]
     assert listed["status"] == "expired"
 
@@ -565,12 +571,174 @@ async def test_a_refresh_x_could_not_answer_is_counted_and_tried_again(
         # X being down says nothing about the tokens: the connection stays usable.
         assert connection is not None and connection.status == "connected"
         assert metric(REFRESH_FAILURES, channel="x") == failures_before + failures
+        wait = oauth.refresh_retry_seconds(failures)
+        assert connection.refresh_failures == failures
+        assert connection.refresh_retry_at == clock.now() + timedelta(seconds=wait)
+        # Not tried again before its time: not at each tick.
+        await oauth.refresh_due(rt, clock.now())
+        assert len(x.of(TOKEN)) == 1 + failures
+        clock.advance(wait)
 
     await oauth.refresh_due(rt, clock.now())
     connection = await x_connection(rt, org)
     assert connection is not None
     assert connection.expires_at == clock.now() + timedelta(hours=2)
+    assert (connection.refresh_failures, connection.refresh_retry_at) == (0, None)
     assert metric(REFRESH_FAILURES, channel="x") == failures_before + 3
+
+
+def test_the_wait_between_refresh_attempts_doubles_up_to_an_hour() -> None:
+    assert [oauth.refresh_retry_seconds(n) for n in (1, 2, 3, 6, 7, 20)] == [
+        60,
+        120,
+        240,
+        1920,
+        3600,
+        3600,
+    ]
+
+
+async def test_a_refused_client_secret_does_not_expire_the_connection(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    x: FakeX,
+    clock: FakeClock,
+    host: FakeHost,
+    failures_before: float,
+) -> None:
+    """X refuses promo-tor's client (a wrong or missing secret, after a change of the
+    deployment's secrets): the refresh token is not at fault, so it is kept and tried again
+    (#63)."""
+    await connect_x(client, org, x)
+    first = await _credentials(rt, org)
+    clock.advance(timedelta(hours=1, minutes=50))
+    x.respond(TOKEN, error_response("client_invalid"))
+
+    await oauth.refresh_due(rt, clock.now())
+
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
+    assert connection.refresh_failures == 1
+    assert metric(REFRESH_FAILURES, channel="x") == failures_before + 1
+    await outbound.deliver_due(rt, clock.now())
+    assert host.of_type("connection.unusable") == []
+
+    # The settings are put right: the next try, after the wait, works with the same token.
+    clock.advance(oauth.refresh_retry_seconds(1))
+    await oauth.refresh_due(rt, clock.now())
+    refresh = x.of(TOKEN)[-1]
+    assert refresh.body == {"grant_type": "refresh_token", "refresh_token": first["refresh_token"]}
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
+    assert connection.expires_at == clock.now() + timedelta(hours=2)
+
+
+async def test_an_adapter_waits_for_the_retry_time_of_a_failed_refresh(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, x: FakeX, clock: FakeClock
+) -> None:
+    await connect_x(client, org, x)
+    clock.advance(timedelta(hours=2))
+    x.fail(TOKEN, "service_unavailable")
+    with pytest.raises(TransientError):
+        await oauth.fresh_credentials(rt, org.id, OAuthChannel.X)
+
+    # Each use does not ask X again before the retry time.
+    with pytest.raises(TransientError):
+        await oauth.fresh_credentials(rt, org.id, OAuthChannel.X)
+    assert len(x.of(TOKEN)) == 2
+
+    clock.advance(oauth.refresh_retry_seconds(1))
+    _, credentials = await oauth.fresh_credentials(rt, org.id, OAuthChannel.X)
+    assert credentials == await _credentials(rt, org)
+    assert len(x.of(TOKEN)) == 3
+
+
+async def test_two_refreshes_at_the_same_time_ask_x_once(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    x: FakeX,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The worker's refresh loop and an adapter (or two processes) refresh one connection at
+    the same moment. X's refresh token works once: if both sent it, the second would be
+    refused and the connection lost. The row lock lets one through; the other uses its tokens
+    (#63)."""
+    await connect_x(client, org, x)
+    clock.advance(timedelta(hours=2))
+    send = oauth._send
+    in_flight = 0
+    most_in_flight = 0
+
+    async def slow_send(rt: Runtime, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        # X takes its time: the other refresh has every chance to start meanwhile.
+        nonlocal in_flight, most_in_flight
+        in_flight += 1
+        most_in_flight = max(most_in_flight, in_flight)
+        try:
+            await asyncio.sleep(0.2)
+            return await send(rt, method, url, **kwargs)
+        finally:
+            in_flight -= 1
+
+    monkeypatch.setattr(oauth, "_send", slow_send)
+
+    results = await asyncio.gather(
+        oauth.fresh_credentials(rt, org.id, OAuthChannel.X),
+        oauth.fresh_credentials(rt, org.id, OAuthChannel.X),
+        oauth.refresh_due(rt, clock.now()),
+    )
+
+    assert len(x.of(TOKEN)) == 2
+    assert most_in_flight == 1
+    stored = await _credentials(rt, org)
+    assert results[0][1] == results[1][1] == stored
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
+    assert connection.expires_at == clock.now() + timedelta(hours=2)
+
+
+async def test_a_refresh_stores_the_new_tokens_when_its_caller_is_cancelled(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    x: FakeX,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The process stops, or a time limit ends the caller, while X answers a refresh. X has
+    ended the old refresh token by then, so the new one must still be stored (#63)."""
+    await connect_x(client, org, x)
+    first = await _credentials(rt, org)
+    clock.advance(timedelta(hours=2))
+    send = oauth._send
+    sent, answer = asyncio.Event(), asyncio.Event()
+
+    async def held_send(rt: Runtime, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        response = await send(rt, method, url, **kwargs)
+        sent.set()
+        await answer.wait()
+        return response
+
+    monkeypatch.setattr(oauth, "_send", held_send)
+    caller = asyncio.create_task(oauth.fresh_credentials(rt, org.id, OAuthChannel.X))
+    await sent.wait()
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    answer.set()
+
+    async def stored() -> dict[str, Any]:
+        while (credentials := await _credentials(rt, org)) == first:
+            await asyncio.sleep(0.01)
+        return credentials
+
+    credentials = await asyncio.wait_for(stored(), timeout=5)
+    assert credentials["refresh_token"] == x.issued_tokens[-1]
+    connection = await x_connection(rt, org)
+    assert connection is not None and connection.status == "connected"
 
 
 async def test_one_connection_failing_does_not_stop_the_others_being_refreshed(
@@ -625,6 +793,7 @@ async def test_fresh_credentials_reports_a_connection_that_cannot_be_used(
         await oauth.fresh_credentials(rt, org.id, OAuthChannel.X)
     x.unreachable = False
     x.end_refresh_tokens()
+    clock.advance(oauth.refresh_retry_seconds(1))
     with pytest.raises(PermanentError) as expired:
         await oauth.fresh_credentials(rt, org.id, OAuthChannel.X)
     assert expired.value.failure_code == "connection_expired"

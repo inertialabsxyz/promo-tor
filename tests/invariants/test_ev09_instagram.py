@@ -273,6 +273,7 @@ async def test_no_instagram_secret_appears_in_any_response_log_row_or_notificati
         clock.advance(UNTIL_REFRESH)
         instagram.time_out(REFRESH, applied=False)
         await oauth.refresh_due(rt, clock.now())
+        clock.advance(oauth.refresh_retry_seconds(1))
         refused_token = instagram.issued_tokens[-1]
         instagram.respond(REFRESH, error_response("token_invalid", f" (token {refused_token})"))
         await oauth.refresh_due(rt, clock.now())

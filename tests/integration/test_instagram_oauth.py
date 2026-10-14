@@ -662,6 +662,10 @@ async def test_a_refresh_instagram_could_not_answer_is_counted_and_tried_again(
         # Instagram being down says nothing about the token: the connection stays usable.
         assert connection is not None and connection.status == "connected"
         assert metric(REFRESH_FAILURES, channel="instagram") == failures_before + failures
+        # Tried again after a wait that grows, not at each tick (#63).
+        await oauth.refresh_due(rt, clock.now())
+        assert len(instagram.of(REFRESH)) == failures
+        clock.advance(oauth.refresh_retry_seconds(failures))
 
     await oauth.refresh_due(rt, clock.now())
     connection = await instagram_connection(rt, org)

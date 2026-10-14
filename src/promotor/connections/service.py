@@ -26,7 +26,13 @@ from promotor.connections import crypto
 from promotor.db.models import Connection
 from promotor.observability import register_secret
 from promotor.runtime import Runtime
-from promotor.schemas.enums import ConnectionChannel, ConnectionStatus, FailureCode
+from promotor.schemas.enums import (
+    ConnectionChannel,
+    ConnectionStatus,
+    FailureCode,
+    WebhookEventType,
+)
+from promotor.webhooks import outbound
 
 log = structlog.get_logger(__name__)
 
@@ -133,6 +139,9 @@ async def save_connection(
         "account_ref": account_ref,
         "settings": dict(settings),
         "expires_at": expires_at,
+        # New tokens: no refresh is waiting to be tried again.
+        "refresh_failures": 0,
+        "refresh_retry_at": None,
         "updated_at": now,
     }
     # One statement, so two concurrent connects cannot both insert.
@@ -181,10 +190,28 @@ async def load_credentials(
     return connection, credentials
 
 
+async def record_refresh_failure(
+    rt: Runtime,
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    channel: ConnectionChannel,
+    retry_at: datetime,
+) -> int:
+    """Count a token refresh that failed and can be tried again, and set when it is tried next.
+    The connection stays `connected`. Returns the count of failures in a row."""
+    connection = await _get(session, organisation_id, channel, lock=True)
+    if connection is None:
+        return 0
+    connection.refresh_failures += 1
+    connection.refresh_retry_at = retry_at
+    await session.flush()
+    return connection.refresh_failures
+
+
 async def mark_expired(
     rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID, channel: ConnectionChannel
 ) -> None:
-    """Mark a connection `expired` after a failed token refresh (FR-7)."""
+    """Mark a connection `expired` after a refused token refresh (FR-7)."""
     await _mark(rt, session, organisation_id, channel, ConnectionStatus.EXPIRED)
 
 
@@ -205,9 +232,18 @@ async def _mark(
     connection = await _get(session, organisation_id, channel, lock=True)
     if connection is None or connection.status == status:
         return
+    now = rt.clock.now()
     connection.status = status.value
-    connection.updated_at = rt.clock.now()
+    connection.updated_at = now
     await _audit(rt, session, connection, f"connection.{status.value}", SYSTEM_ACTOR)
+    # The host shows it to staff before a post on the channel fails (FR-13).
+    await outbound.enqueue(
+        session,
+        organisation_id=organisation_id,
+        event_type=WebhookEventType.CONNECTION_UNUSABLE,
+        payload={"channel": channel.value, "status": status.value},
+        now=now,
+    )
     log.warning("connection_unusable", channel=channel.value, status=status.value)
 
 

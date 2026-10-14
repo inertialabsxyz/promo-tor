@@ -123,6 +123,10 @@ class FakeX:
         """Refresh tokens stop working; access tokens live out their two hours."""
         self._refresh_tokens.clear()
 
+    def end_access_tokens(self) -> None:
+        """Access tokens stop working before their time; refresh tokens still work."""
+        self._access_tokens.clear()
+
     # --- scripting ---
 
     def fail(self, operation: str, error: str, *, applied: bool = False, times: int = 1) -> None:

@@ -155,6 +155,7 @@ class WebhookEventType(StrEnum):
     PUBLISHED_ITEMS_AFFECTED = "published_items.affected"
     PROPOSAL_CREATED = "proposal.created"
     PROPOSAL_EXPIRED = "proposal.expired"
+    CONNECTION_UNUSABLE = "connection.unusable"
 
 
 class EventChangeType(StrEnum):
