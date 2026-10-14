@@ -10,6 +10,7 @@ Until the Makefile exists (Phase A.1), PRs are docs-only and `make check` does n
 - **State:** always open as **draft**
 - **Title:** `type(scope): short description` — same convention as the commit that drove the work (see `.claude/rules/commits.md`)
 - **Body:** summarise what changed (bullet points from the commits) and reference the relevant requirement section or delivery phase (e.g. _Implements Phase A.2 — Scheduler, `docs/promo-tor-requirements.md` §13; satisfies FR-4, FR-5, EV-6_)
+- **Manual release steps:** if the change needs a step that `fly deploy` does not do (a new or changed environment variable or secret, a release order, a setting on a platform, a change in a different repository), add its entry to "Pending" in `docs/release-steps.md` in the same PR, and give a link to it in the body. Steps written only in the PR body are lost when it merges.
 
 ```bash
 git push -u origin <branch>

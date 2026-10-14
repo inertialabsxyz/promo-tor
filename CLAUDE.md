@@ -21,8 +21,8 @@ stand-in pages) and B.1d (integration: end-to-end tests through the console, the
 and the Fly configuration of the console, the documents). The rest of Phase B is not planned.
 Spec: `docs/promo-tor-requirements.md` (what and why) and `docs/promo-tor-architecture.md`
 (stack, data model, API contract). Trace of each requirement to
-its module and test: `docs/requirements-trace.md`. Deployment: `docs/deployment.md`. Phased build
-briefs: `prompts/`.
+its module and test: `docs/requirements-trace.md`. Deployment: `docs/deployment.md`; the manual
+steps that each release still needs: `docs/release-steps.md`. Phased build briefs: `prompts/`.
 
 ## Tech stack (per D7)
 

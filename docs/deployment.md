@@ -459,6 +459,9 @@ fly secrets set --stage \
 
 ### 9.3 Release
 
+Before each release, read "Pending" in `release-steps.md` and do the steps of the changes that the
+release includes.
+
 ```bash
 fly deploy --ha=false
 fly scale count api=1 worker=1    # only if `fly status` shows a different number
@@ -650,7 +653,8 @@ Then open `https://promo-tor-console.fly.dev/login` and sign in.
   releases the api and the worker.
 - `--ha=false` starts one Machine. One is sufficient.
 - A later release is `fly deploy -c fly.console.toml --ha=false`. Release the console after
-  each release of the api, so that the two have the same API contract.
+  each release of the api, so that the two have the same API contract. Read "Pending" in
+  `release-steps.md` first, as for the api (§9.3).
 - To add or remove a tester: `fly secrets set -a promo-tor-console PROMOTOR_CONSOLE_TESTERS='...'`.
   Fly starts the Machine again with the new value.
 - `fly logs -a promo-tor-console` shows the log. Each line is JSON and has no secret.
