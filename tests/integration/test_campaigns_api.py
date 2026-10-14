@@ -83,9 +83,12 @@ async def test_item_content_has_the_shape_for_its_kind(
         "poster_sha256",
         "template_version",
         "facts",
+        "locale",
     }
     assert landing["poster_sha256"] == poster_sha
-    assert landing["template_version"] == "2"
+    assert landing["template_version"] == "3"
+    # The language of the organisation, so the hash covers the page's fixed text (FR-8).
+    assert landing["locale"] == "en"
     # The facts that the page shows are copied from the event, so the hash covers them (D2).
     assert landing["facts"] == {
         "event_date": "2026-12-01T19:30:00+01:00",

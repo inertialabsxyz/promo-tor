@@ -11,6 +11,7 @@ import pytest
 
 from promotor import hashing
 from promotor.hosting import landing
+from promotor.schemas.enums import Locale
 
 POSTER_URL = "https://assets.test/posters/" + "ab" * 32 + ".png"
 
@@ -205,22 +206,36 @@ def test_the_landing_key_is_the_slug_and_a_short_campaign_id() -> None:
 
 
 @pytest.mark.parametrize(
-    ("render", "message"),
+    ("render", "locale", "message"),
     [
-        (landing.render_ended, "This event has ended."),
-        (landing.render_cancelled, "This event has been cancelled."),
+        (landing.render_ended, "en", "This event has ended."),
+        (landing.render_cancelled, "en", "This event has been cancelled."),
+        (landing.render_ended, "es", "Este evento ha terminado."),
+        (landing.render_cancelled, "es", "Este evento se ha cancelado."),
     ],
 )
 def test_the_ended_and_cancelled_pages_name_the_event_and_nothing_else(
-    render: Any, message: str
+    render: Any, locale: str, message: str
 ) -> None:
-    html = render({"title": "Jazz <Night>", "venue": "The Courtyard"})
-    assert html.startswith("<!doctype html>")
+    html = render({"title": "Jazz <Night>", "venue": "The Courtyard"}, locale)
+    assert html.startswith(f'<!doctype html>\n<html lang="{locale}">')
     assert "<h1>Jazz &lt;Night&gt;</h1>" in html
     assert f"<p>{message}</p>" in html
     assert '<meta name="robots" content="noindex">' in html
     assert "<script" not in html and "Courtyard" not in html
-    assert render({"title": "Jazz <Night>"}) == html
+    assert "default-src 'none'" in html
+    assert render({"title": "Jazz <Night>"}, locale) == html
+
+
+def test_a_spanish_ended_or_cancelled_page_has_no_english_text() -> None:
+    for render in (landing.render_ended, landing.render_cancelled):
+        html = render({"title": "Noche de jazz"}, "es")
+        assert "event" not in html.lower().replace("evento", "")
+
+
+def test_an_unknown_locale_is_refused() -> None:
+    with pytest.raises(ValueError):
+        landing.render_ended({"title": "Jazz"}, "fr")
 
 
 # --- Template version 2: the text on the first screen, the facts and the ticket link ---------
@@ -237,8 +252,8 @@ def _content_v2(**changes: Any) -> dict[str, Any]:
     return _content(**{"template_version": "2", "facts": dict(FACTS), **changes})
 
 
-def test_new_content_gets_template_version_2() -> None:
-    assert landing.TEMPLATE_VERSION == "2"
+def test_new_content_gets_template_version_3() -> None:
+    assert landing.TEMPLATE_VERSION == "3"
 
 
 def test_version_2_shows_the_facts_then_the_body_then_the_ticket_link() -> None:
@@ -342,6 +357,78 @@ def test_facts_of_an_event_are_the_four_that_the_page_shows() -> None:
     assert landing.facts_of(event) == {**FACTS, "price": None}
 
 
+def test_version_2_stays_english_and_has_no_lang() -> None:
+    # Pages are live with version 2: it renders the same bytes as before version 3 (EV-2, EV-6).
+    html = landing.render_landing(_content_v2(), poster_url=None)
+    assert html.startswith("<!doctype html>\n<html>\n")
+    assert "Saturday 1 August 2026, 20:00" in html and ">Get tickets</a>" in html
+
+
+# --- Template version 3: the fixed text in the language of the organisation -----------------
+
+
+def _content_v3(locale: str, **changes: Any) -> dict[str, Any]:
+    return _content_v2(**{"template_version": "3", "locale": locale, **changes})
+
+
+@pytest.mark.parametrize(
+    ("locale", "date", "tickets"),
+    [
+        ("en", "Saturday 1 August 2026, 20:00", "Get tickets"),
+        ("es", "sábado, 1 de agosto de 2026, 20:00", "Comprar entradas"),
+    ],
+)
+def test_version_3_writes_the_fixed_text_in_the_language_of_the_content(
+    locale: str, date: str, tickets: str
+) -> None:
+    html = landing.render_landing(_content_v3(locale), poster_url=POSTER_URL)
+    assert html.startswith(f'<!doctype html>\n<html lang="{locale}">\n')
+    assert f'<time datetime="2026-08-01T20:00:00+02:00">{date}</time>' in html
+    assert f'<a href="https://host.test/tickets/1001">{tickets}</a>' in html
+    # The layout is the layout of version 2.
+    version_2 = landing.render_landing(_content_v2(), poster_url=POSTER_URL)
+    assert html.replace(f' lang="{locale}"', "", 1) == version_2.replace(
+        "Saturday 1 August 2026, 20:00", date
+    ).replace(">Get tickets<", f">{tickets}<")
+    assert "default-src 'none'" in html
+    assert re.findall(r"<script[^>]*>", html) == ['<script type="application/ld+json">']
+
+
+def test_a_spanish_version_3_page_has_no_fixed_english_text() -> None:
+    html = landing.render_landing(_content_v3("es"), poster_url=POSTER_URL)
+    for text in ("Get tickets", "Saturday", "August"):
+        assert text not in html
+
+
+def test_the_locale_is_part_of_what_the_hash_fixes() -> None:
+    english, spanish = _content_v3("en"), _content_v3("es")
+    assert hashing.content_hash(english) != hashing.content_hash(spanish)
+    assert landing.render_landing(english, poster_url=None) != landing.render_landing(
+        spanish, poster_url=None
+    )
+    reordered = dict(reversed(list(spanish.items())))
+    assert landing.render_landing(reordered, poster_url=None) == landing.render_landing(
+        spanish, poster_url=None
+    )
+
+
+@pytest.mark.parametrize(
+    ("event_date", "text"),
+    [
+        ("2026-08-01T20:00:00+02:00", "sábado, 1 de agosto de 2026, 20:00"),
+        ("2026-10-26T19:00:00+01:00", "lunes, 26 de octubre de 2026, 19:00"),
+        ("2026-12-30T23:30:00-05:00", "miércoles, 30 de diciembre de 2026, 23:30"),
+        ("2027-01-04T09:05:00Z", "lunes, 4 de enero de 2027, 09:05"),
+    ],
+)
+def test_event_date_text_es(event_date: str, text: str) -> None:
+    assert landing.event_date_text_es(event_date) == text
+
+
+def test_there_is_text_for_each_locale() -> None:
+    assert set(landing.PAGE_TEXT) == set(Locale)
+
+
 def test_version_1_still_renders_as_it_did() -> None:
     # A page that was published with version 1 must reconcile with the same bytes (EV-6).
     html = landing.render_landing(_content(), poster_url=POSTER_URL)
@@ -354,9 +441,12 @@ def test_version_1_still_renders_as_it_did() -> None:
     [
         ("landing_v1.html.j2", "000e9e9461c8c844305b1d4cdcf64f113a00a1340924de83ebb199c4e1786579"),
         ("_page_v1.css.j2", "24b31c08dcc6f9952b44a4764f1b8cc33169b71fde924c84245556554cf08e07"),
+        ("landing_v2.html.j2", "574e7db475fe7413d657fd69592304b440133dafcefa28aedd11bcc7700d86ee"),
+        ("_landing_v2.css.j2", "f84292df1f94b801b8885090aace22b09f55aeca3a276bd6ae6eaaa3d6beed38"),
     ],
 )
 def test_a_template_that_pages_were_published_with_is_never_edited(name: str, sha256: str) -> None:
-    # Pages are live with version 1 (architecture §12). A change to the page is a new version.
+    # Pages are live with versions 1 and 2 (architecture §12). A change to the page is a new
+    # version.
     template = resources.files("promotor.hosting") / "templates" / name
     assert hashlib.sha256(template.read_bytes()).hexdigest() == sha256

@@ -75,7 +75,7 @@ async def test_a_page_is_replaced_with_an_ended_page_at_the_configured_time_and_
     await worker.tick(rt, clock.now())
     await worker.wait_for_background()
     ended = store.objects[key]
-    assert ended.data == landing.render_ended(campaign["event"]).encode()
+    assert ended.data == landing.render_ended(campaign["event"], "en").encode()
     assert ended.content_type == "text/html; charset=utf-8"
     assert "This event has ended." in store.text(key)
     assert published["content"]["body_html"] not in store.text(key)
@@ -260,7 +260,7 @@ async def test_cancelling_the_event_replaces_the_page_with_a_cancelled_page_at_o
 
     # No worker tick in between: the page changed inside the cancellation.
     cancelled = store.objects[key]
-    assert cancelled.data == landing.render_cancelled(campaign["event"]).encode()
+    assert cancelled.data == landing.render_cancelled(campaign["event"], "en").encode()
     assert "This event has been cancelled." in store.text(key)
     assert published["content"]["body_html"] not in store.text(key)
 

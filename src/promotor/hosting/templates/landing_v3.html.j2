@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>{{ meta_title }}</title>
+<meta name="description" content="{{ meta_description }}">
+<script type="application/ld+json">{{ json_ld }}</script>
+<style>
+{% include "_landing_v2.css.j2" %}
+</style>
+</head>
+<body>
+<main{% if poster_url %} class="with-poster"{% endif %}>
+{% if poster_url %}
+<div class="poster"><img src="{{ poster_url }}" alt="{{ meta_title }}"></div>
+{% endif %}
+<div class="text">
+{% if facts.event_date or facts.venue or facts.price %}
+<ul class="facts">
+{% if facts.event_date %}
+<li><time datetime="{{ facts.event_date }}">{{ facts.event_date_text }}</time></li>
+{% endif %}
+{% if facts.venue %}
+<li>{{ facts.venue }}</li>
+{% endif %}
+{% if facts.price %}
+<li>{{ facts.price }}</li>
+{% endif %}
+</ul>
+{% endif %}
+{{ body_html }}
+{% if facts.ticket_url %}
+<p class="tickets"><a href="{{ facts.ticket_url }}">{{ text.tickets }}</a></p>
+{% endif %}
+</div>
+</main>
+</body>
+</html>

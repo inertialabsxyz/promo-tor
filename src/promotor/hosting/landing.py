@@ -10,7 +10,8 @@ import json
 import re
 import unicodedata
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from html.parser import HTMLParser
 from typing import Any
@@ -20,14 +21,19 @@ from jinja2 import Environment, PackageLoader, StrictUndefined
 from markupsafe import Markup
 
 from promotor import hashing
+from promotor.schemas.enums import Locale
 
 # Part of a landing item's content, so the approved hash fixes the rendered output (§12).
 # Campaign creation stamps new landing content with this value.
-TEMPLATE_VERSION = "2"
+TEMPLATE_VERSION = "3"
 
-TEMPLATES: dict[str, str] = {"1": "landing_v1.html.j2", "2": "landing_v2.html.j2"}
-ENDED_TEMPLATE = "ended_v1.html.j2"
-CANCELLED_TEMPLATE = "cancelled_v1.html.j2"
+TEMPLATES: dict[str, str] = {
+    "1": "landing_v1.html.j2",
+    "2": "landing_v2.html.j2",
+    "3": "landing_v3.html.j2",
+}
+ENDED_TEMPLATE = "ended_v2.html.j2"
+CANCELLED_TEMPLATE = "cancelled_v2.html.j2"
 
 HTML_CONTENT_TYPE = "text/html; charset=utf-8"
 
@@ -68,6 +74,13 @@ _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
 _MONTHS = (
     "January", "February", "March", "April", "May", "June", "July", "August", "September",
     "October", "November", "December",
+)  # fmt: skip
+
+# Spanish names, as the ticket system writes them.
+_WEEKDAYS_ES = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+_MONTHS_ES = (
+    "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+    "octubre", "noviembre", "diciembre",
 )  # fmt: skip
 
 _SLUG_MAX_LENGTH = 60
@@ -159,8 +172,44 @@ def event_date_text(event_date: str) -> str:
     return f"{_WEEKDAYS[at.weekday()]} {at.day} {_MONTHS[at.month - 1]} {at.year}, {at:%H:%M}"
 
 
+def event_date_text_es(event_date: str) -> str:
+    """`2026-08-01T20:00:00+02:00` as `sábado, 1 de agosto de 2026, 20:00`: the wall-clock time of
+    the offset that the date carries."""
+    at = datetime.fromisoformat(event_date)
+    weekday, month = _WEEKDAYS_ES[at.weekday()], _MONTHS_ES[at.month - 1]
+    return f"{weekday}, {at.day} de {month} de {at.year}, {at:%H:%M}"
+
+
+@dataclass(frozen=True)
+class PageText:
+    """The fixed text of the public pages in one language (architecture §12). Part of what a
+    page renders to, so it is never edited once a page has been published with it."""
+
+    event_date: Callable[[str], str]
+    tickets: str
+    cancelled: str
+    ended: str
+
+
+PAGE_TEXT: dict[Locale, PageText] = {
+    Locale.EN: PageText(
+        event_date=event_date_text,
+        tickets="Get tickets",
+        cancelled="This event has been cancelled.",
+        ended="This event has ended.",
+    ),
+    Locale.ES: PageText(
+        event_date=event_date_text_es,
+        tickets="Comprar entradas",
+        cancelled="Este evento se ha cancelado.",
+        ended="Este evento ha terminado.",
+    ),
+}
+
+
 def render_landing(content: Mapping[str, Any], *, poster_url: str | None) -> str:
-    """Render landing content to static HTML with the template named by `template_version`."""
+    """Render landing content to static HTML with the template named by `template_version`, in
+    the language of its `locale`. Content before template version 3 has no `locale`: English."""
     # Content that hashes the same renders the same: the hash is over NFC-normalised strings.
     content = hashing.normalise(content)
     try:
@@ -169,36 +218,48 @@ def render_landing(content: Mapping[str, Any], *, poster_url: str | None) -> str
         raise ValueError(
             f"unknown landing template version: {content.get('template_version')!r}"
         ) from None
+    locale = Locale(content.get("locale") or Locale.EN)
+    text = PAGE_TEXT[locale]
     return _env.get_template(template).render(
+        lang=locale.value,
+        text=text,
         meta_title=content["meta_title"],
         meta_description=content["meta_description"],
         body_html=Markup(sanitise_body(content["body_html"])),
         json_ld=Markup(json_ld_script(content["json_ld"])),
         poster_url=poster_url,
         # Template version 1 shows no facts, and its content has none.
-        facts=_shown_facts(content.get("facts") or {}),
+        facts=_shown_facts(content.get("facts") or {}, text),
     )
 
 
-def _shown_facts(facts: Mapping[str, Any]) -> dict[str, Any]:
+def _shown_facts(facts: Mapping[str, Any], text: PageText) -> dict[str, Any]:
     event_date = facts.get("event_date")
     return {
         "event_date": event_date,
-        "event_date_text": event_date_text(event_date) if event_date else None,
+        "event_date_text": text.event_date(event_date) if event_date else None,
         "venue": facts.get("venue"),
         "price": facts.get("price"),
         "ticket_url": facts.get("ticket_url"),
     }
 
 
-def render_ended(event: Mapping[str, Any]) -> str:
-    """The page that replaces a landing page once its event is over (FR-8)."""
-    return _env.get_template(ENDED_TEMPLATE).render(title=_title(event))
+def render_ended(event: Mapping[str, Any], locale: str) -> str:
+    """The page that replaces a landing page once its event is over (FR-8), in the language of
+    the organisation."""
+    lang = Locale(locale)
+    return _env.get_template(ENDED_TEMPLATE).render(
+        lang=lang.value, title=_title(event), sentence=PAGE_TEXT[lang].ended
+    )
 
 
-def render_cancelled(event: Mapping[str, Any]) -> str:
-    """The page that replaces a landing page when its event is cancelled (FR-6)."""
-    return _env.get_template(CANCELLED_TEMPLATE).render(title=_title(event))
+def render_cancelled(event: Mapping[str, Any], locale: str) -> str:
+    """The page that replaces a landing page when its event is cancelled (FR-6), in the language
+    of the organisation."""
+    lang = Locale(locale)
+    return _env.get_template(CANCELLED_TEMPLATE).render(
+        lang=lang.value, title=_title(event), sentence=PAGE_TEXT[lang].cancelled
+    )
 
 
 def _title(event: Mapping[str, Any]) -> str:
