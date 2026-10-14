@@ -22,6 +22,7 @@ from tests.xposting import (
     callback,
     connect_x,
     post_due,
+    result_of,
     start_oauth,
     state_of,
     x_connection,
@@ -266,10 +267,7 @@ async def test_connecting_again_replaces_the_tokens(
 
 async def _assert_state_rejected(response: httpx.Response) -> None:
     assert response.status_code == 400, response.text
-    assert response.json() == {
-        "error": "oauth_state_invalid",
-        "details": "the state is unknown, used or expired",
-    }
+    assert result_of(response) == "oauth_state_invalid"
 
 
 async def test_a_callback_with_an_unknown_state_is_rejected(
@@ -346,7 +344,7 @@ async def test_a_state_is_used_up_even_when_the_exchange_fails(
     refused = await callback(client, state_of(url), "a-code-x-never-issued")
 
     assert refused.status_code == 400
-    assert refused.json() == {"error": "oauth_exchange_failed", "details": {"channel": "x"}}
+    assert result_of(refused) == "oauth_exchange_failed"
     assert await x_connection(rt, org) is None
     assert await _states(rt) == 0
     # A good code does not rescue the state.
@@ -383,13 +381,15 @@ async def test_starting_again_clears_states_nobody_came_back_with(
     assert await _states(rt) == 1
 
 
-@pytest.mark.parametrize("params", [{"state": "s"}, {"code": "c"}, {"state": "", "code": "c"}])
-async def test_a_callback_without_a_state_or_a_code_is_a_400(
+@pytest.mark.parametrize(
+    "params", [{}, {"state": "s"}, {"code": "c"}, {"state": "", "code": "c"}, {"error": "e"}]
+)
+async def test_a_callback_without_a_known_state_is_a_page_not_json(
     client: httpx.AsyncClient, params: dict[str, str]
 ) -> None:
     response = await client.get("/v1/connections/x/oauth/callback", params=params)
     assert response.status_code == 400
-    assert response.json()["error"] == "validation_error"
+    assert result_of(response) == "oauth_state_invalid"
 
 
 async def test_x_being_down_during_the_exchange_is_a_502(
@@ -402,7 +402,7 @@ async def test_x_being_down_during_the_exchange_is_a_502(
     response = await callback(client, state_of(url), code)
 
     assert response.status_code == 502
-    assert response.json() == {"error": "oauth_provider_unavailable", "details": {"channel": "x"}}
+    assert result_of(response) == "oauth_provider_unavailable"
     assert await x_connection(rt, org) is None
 
 

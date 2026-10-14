@@ -112,6 +112,19 @@ class OAuthChannel(StrEnum):
     INSTAGRAM = "instagram"
 
 
+class OAuthResult(StrEnum):
+    """How an OAuth round trip ended: the `result` that the callback gives the return address
+    (architecture §13). Each one except `connected` is also an error code of the api."""
+
+    CONNECTED = "connected"
+    CONSENT_DENIED = "oauth_consent_denied"
+    STATE_INVALID = "oauth_state_invalid"
+    EXCHANGE_FAILED = "oauth_exchange_failed"
+    INSTAGRAM_ACCOUNT_NOT_PROFESSIONAL = "instagram_account_not_professional"
+    PROVIDER_UNAVAILABLE = "oauth_provider_unavailable"
+    NOT_CONFIGURED = "oauth_not_configured"
+
+
 class ConnectionStatus(StrEnum):
     CONNECTED = "connected"
     EXPIRED = "expired"

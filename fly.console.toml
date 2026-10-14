@@ -21,6 +21,10 @@ primary_region = "fra"
 [env]
   # The public address of the api app (`app` in fly.toml), without /v1. This is not a secret.
   PROMOTOR_CONSOLE_API_BASE_URL = "https://promo-tor.fly.dev"
+  # The public address of this app (`app` above), without a path. After the consent of X or
+  # Instagram, the api sends the browser back to its connections page. Put the same address in
+  # the api's PROMOTOR_OAUTH_RETURN_ORIGINS (docs/deployment.md §10.4). This is not a secret.
+  PROMOTOR_CONSOLE_PUBLIC_BASE_URL = "https://promo-tor-console.fly.dev"
 
 [processes]
   console = "uvicorn promotor.console.app:create_app --factory --host 0.0.0.0 --port 8080 --no-access-log"

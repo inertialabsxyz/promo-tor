@@ -803,6 +803,16 @@ td:last-child {
   color: var(--bad);
 }
 
+/* The result of a connection to X or Instagram, above the channels (connections page). */
+.result {
+  margin-bottom: 16px;
+}
+
+.result p + p,
+.result dl {
+  margin-top: 6px;
+}
+
 .alert ul.details {
   margin: 6px 0 0;
   padding-left: 20px;

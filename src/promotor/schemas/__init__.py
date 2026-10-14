@@ -24,6 +24,7 @@ from promotor.schemas.connections import (
     ConnectionListResponse,
     ConnectionResponse,
     EmailConnectionRequest,
+    OAuthStartRequest,
     OAuthStartResponse,
 )
 from promotor.schemas.events import EventChangeRequest, EventChangeResponse, EventIn
@@ -46,6 +47,7 @@ REQUEST_MODELS: tuple[type[RequestModel], ...] = (
     EventChangeRequest,
     ScheduleRequest,
     EmailConnectionRequest,
+    OAuthStartRequest,
     SalesSnapshotRequest,
     ProposalAcceptRequest,
     ProposalRejectRequest,
@@ -96,6 +98,7 @@ __all__ = [
     "EventIn",
     "HealthResponse",
     "ItemResponse",
+    "OAuthStartRequest",
     "OAuthStartResponse",
     "ProposalAcceptRequest",
     "ProposalListResponse",

@@ -1,5 +1,9 @@
 """The connection pages: status, connect email, connect X or Instagram, disconnect
-(architecture §20.3; FR-7, FR-20; EV-9). The pages run against the real api app."""
+(architecture §20.3; FR-7, FR-20; EV-9). The pages run against the real api app.
+
+After the consent of X or Instagram, the api sends the browser back to the connections page with
+the result, and the page says what occurred in words for people (inertialabsxyz/promo-tor#61).
+"""
 
 import io
 from typing import Any
@@ -10,15 +14,20 @@ import pytest
 from promotor.config import Settings
 from promotor.console import urls
 from promotor.console.auth import FORM_TOKEN_FIELD
+from promotor.console.settings import ConsoleSettings
 from promotor.runtime import Runtime
-from tests.console.conftest import ApiCalls
+from tests.console.conftest import CONSOLE_URL, ApiCalls, BuildConsole, ConsoleClient, SignIn
 from tests.emailing import API_KEY, FROM_ADDRESS, list_connections
+from tests.fakes import instagram as fake_instagram
+from tests.fakes import x as fake_x
 from tests.fakes.clock import FakeClock
 from tests.fakes.host import FakeHost
+from tests.fakes.instagram import FakeInstagram
 from tests.fakes.promokit import FakePromoKit
 from tests.fakes.x import FakeX
 from tests.helpers import Org
-from tests.xposting import callback, state_of, x_settings, x_transport
+from tests.instagramming import instagram_settings
+from tests.xposting import callback, state_of, x_settings
 
 # A key with a space in it: the api refuses it with a `400` and stores nothing.
 REFUSED_KEY = "re_test_Zk3vQ9pLm2Xa 7Tn4Rb8Wc1Yd"
@@ -26,7 +35,9 @@ REFUSED_KEY = "re_test_Zk3vQ9pLm2Xa 7Tn4Rb8Wc1Yd"
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    return x_settings(settings)
+    both = instagram_settings(x_settings(settings))
+    # The console's connections page is a permitted return address (architecture §13).
+    return both.model_copy(update={"oauth_return_origins": [CONSOLE_URL]})
 
 
 @pytest.fixture
@@ -35,8 +46,49 @@ def x(clock: FakeClock) -> FakeX:
 
 
 @pytest.fixture
-def transport(promokit: FakePromoKit, host: FakeHost, x: FakeX) -> httpx.MockTransport:
-    return x_transport(promokit, host, x)
+def instagram(clock: FakeClock) -> FakeInstagram:
+    return FakeInstagram(clock)
+
+
+@pytest.fixture
+def transport(
+    promokit: FakePromoKit, host: FakeHost, x: FakeX, instagram: FakeInstagram
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.host == "promokit.test":
+            return promokit.handle(request)
+        if request.url.host == "host.test":
+            return host.handle(request)
+        if request.url.host == fake_x.API_HOST:
+            return x.handle(request)
+        if request.url.host in fake_instagram.HOSTS:
+            return instagram.handle(request)
+        raise AssertionError(f"unexpected outbound request to {request.url}")
+
+    return httpx.MockTransport(handler)
+
+
+async def _consent(
+    console: httpx.AsyncClient,
+    submit: Any,
+    client: httpx.AsyncClient,
+    channel: str,
+    authorize: Any,
+) -> httpx.Response:
+    """The tester starts the connection in the console, gives access at the platform, and the
+    platform sends the browser to the api's callback. Returns the callback's answer."""
+    started = await submit(urls.CONNECTIONS, urls.connection_oauth_start(channel))
+    assert started.status_code == 303, started.text
+    location = started.headers["location"]
+    return await callback(client, state_of(location), authorize(location), channel)
+
+
+def _back(response: httpx.Response) -> str:
+    """The console page that the api sent the browser back to."""
+    assert response.status_code == 303, response.text
+    location = response.headers["location"]
+    assert location.startswith(CONSOLE_URL + urls.CONNECTIONS + "?")
+    return location.removeprefix(CONSOLE_URL)
 
 
 async def test_the_page_lists_each_channel_as_not_connected_at_first(
@@ -125,7 +177,7 @@ async def test_the_resend_key_is_in_no_page_no_response_and_no_log_line(
         assert secret not in seen
 
 
-async def test_connecting_x_sends_the_browser_to_the_platform_and_the_callback_to_the_api(
+async def test_connecting_x_comes_back_to_the_page_with_the_connected_account(
     console: httpx.AsyncClient,
     submit: Any,
     client: httpx.AsyncClient,
@@ -133,8 +185,8 @@ async def test_connecting_x_sends_the_browser_to_the_platform_and_the_callback_t
     api_calls: ApiCalls,
 ) -> None:
     page = await console.get(urls.CONNECTIONS)
-    # The page says where the tester goes, and that they come back to load it again.
-    assert "load this page again" in page.text
+    # The page says where the browser goes, and that it comes back here.
+    assert "comes back to this page" in page.text
 
     started = await submit(urls.CONNECTIONS, urls.connection_oauth_start("x"))
     assert started.status_code == 303
@@ -144,12 +196,125 @@ async def test_connecting_x_sends_the_browser_to_the_platform_and_the_callback_t
     # The platform's redirect address is the api's callback, not a console page.
     assert httpx.URL(location).params["redirect_uri"].endswith("/v1/connections/x/oauth/callback")
 
-    # The tester grants access at X; X sends the browser to the api. The console is not involved.
+    # The tester gives access at X; X sends the browser to the api, and the api back here.
     response = await callback(client, state_of(location), x.authorize(location))
-    assert response.status_code == 200, response.text
+    back = _back(response)
+    assert httpx.URL(back).params["result"] == "connected"
 
-    again = await console.get(urls.CONNECTIONS)
+    again = await console.get(back)
+    assert again.status_code == 200
+    assert 'id="connection-result"' in again.text and 'data-result="connected"' in again.text
+    assert "X is connected." in again.text
     assert 'id="channel-x"' in again.text and 'data-status="connected"' in again.text
+    assert "thecentre" in again.text  # the username of `fixtures/x/me.json`
+
+
+async def test_connecting_instagram_shows_the_account_name_and_the_expiry(
+    console: httpx.AsyncClient,
+    submit: Any,
+    client: httpx.AsyncClient,
+    instagram: FakeInstagram,
+    clock: FakeClock,
+) -> None:
+    """The success path of the issue's second report: the browser is on "Connections", and the
+    page shows the channel, the status, the account name and the expiry date."""
+    response = await _consent(console, submit, client, "instagram", instagram.authorize)
+
+    page = await console.get(_back(response))
+
+    assert page.status_code == 200
+    result = page.text[page.text.index('id="connection-result"') :]
+    result = result[: result.index("</div>")]
+    assert "Instagram is connected." in result
+    assert 'data-status="connected"' in result
+    assert instagram.account["username"] in result
+    assert "Expires" in result and "<time" in result
+
+
+async def test_a_personal_instagram_account_says_how_to_make_it_professional(
+    console: httpx.AsyncClient,
+    submit: Any,
+    client: httpx.AsyncClient,
+    instagram: FakeInstagram,
+) -> None:
+    instagram.account["account_type"] = "Personal"
+    response = await _consent(console, submit, client, "instagram", instagram.authorize)
+
+    page = await console.get(_back(response))
+
+    assert page.status_code == 200
+    assert 'data-result="instagram_account_not_professional"' in page.text
+    assert "Instagram is not connected." in page.text
+    assert "Business or Creator account" in page.text
+    assert "Settings → Account type and tools → Switch to professional account" in page.text
+    assert "Then connect Instagram again." in page.text
+    assert page.text.count('data-status="not connected"') == 3
+
+
+async def test_a_consent_that_was_not_given_says_to_connect_again(
+    console: httpx.AsyncClient, submit: Any, client: httpx.AsyncClient
+) -> None:
+    started = await submit(urls.CONNECTIONS, urls.connection_oauth_start("x"))
+    location = started.headers["location"]
+    response = await client.get(
+        "/v1/connections/x/oauth/callback",
+        params={"state": state_of(location), "error": "access_denied"},
+    )
+
+    page = await console.get(_back(response))
+
+    assert 'data-result="oauth_consent_denied"' in page.text
+    assert "Access was not given on X." in page.text
+    assert "Connect X again." in page.text
+
+
+@pytest.mark.parametrize(
+    ("query", "shown"),
+    [
+        ({"channel": "x", "result": "something_new"}, "something_new"),
+        ({"channel": "x", "result": "<b>bad</b>"}, "unknown"),
+    ],
+)
+async def test_a_result_the_console_does_not_know_is_shown_with_its_code(
+    console: httpx.AsyncClient, query: dict[str, str], shown: str
+) -> None:
+    page = await console.get(urls.CONNECTIONS, params=query)
+    assert page.status_code == 200
+    assert f'data-result="{shown}"' in page.text
+    assert "The connection did not complete." in page.text
+    assert "<b>bad</b>" not in page.text
+
+
+@pytest.mark.parametrize(
+    "query", [{"result": "connected"}, {"channel": "email", "result": "connected"}, {}]
+)
+async def test_no_result_is_shown_without_a_channel_of_oauth(
+    console: httpx.AsyncClient, query: dict[str, str]
+) -> None:
+    page = await console.get(urls.CONNECTIONS, params=query)
+    assert 'id="connection-result"' not in page.text
+
+
+async def test_the_return_address_uses_the_public_address_of_the_console(
+    build_console: BuildConsole,
+    console_settings: ConsoleSettings,
+    console_client: ConsoleClient,
+    sign_in: SignIn,
+    submit: Any,
+    api_calls: ApiCalls,
+) -> None:
+    """Behind a proxy, the console does not know its public address from the request."""
+    public = console_settings.model_copy(update={"public_base_url": "https://console.example/"})
+    console = console_client(build_console(public))
+    await sign_in(console)
+
+    started = await submit(urls.CONNECTIONS, urls.connection_oauth_start("x"), client=console)
+
+    # The api refuses the address: its origin is not one that the api permits.
+    assert started.status_code == 400
+    assert 'data-error-code="oauth_return_url_not_allowed"' in started.text
+    [request] = [r for r in api_calls.requests if r.url.path.endswith("/oauth/start")]
+    assert request.content == b'{"return_url": "https://console.example/connections"}'
 
 
 async def test_a_refused_oauth_start_shows_the_error_and_goes_nowhere(

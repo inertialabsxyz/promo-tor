@@ -1,8 +1,9 @@
 """Connection pages (architecture §20.3): status, connect, disconnect. Owner: Phase B.1c.
 
 The Resend key goes from the form to the api and nowhere else: it is in no page, no redirect
-address and no log line (EV-9). The platform sends the browser back to the api's callback, not to
-the console (architecture §19 item 59), so the tester loads this page again after the consent.
+address and no log line (EV-9). After the consent of X or Instagram, the api sends the browser
+back to this page with `channel` and `result` in the address (architecture §13, §19 item 59), and
+the page shows the result in words for people.
 """
 
 from typing import Any
@@ -15,7 +16,7 @@ from pydantic import SecretStr
 from promotor.console import display, urls
 from promotor.console.client import ApiError
 from promotor.console.pages import api, redirect, render
-from promotor.schemas import ConnectionResponse, EmailConnectionRequest
+from promotor.schemas import ConnectionResponse, EmailConnectionRequest, OAuthStartRequest
 from promotor.schemas.enums import ConnectionChannel, OAuthChannel
 
 router = APIRouter()
@@ -42,11 +43,17 @@ async def _page(
     by_channel: dict[str, ConnectionResponse] = {
         connection.channel.value: connection for connection in connections
     }
+    # The result of a connection, after the api sent the browser back here (§20.3).
+    result = display.connection_result(
+        request.query_params.get("channel"), request.query_params.get("result")
+    )
     context: dict[str, Any] = {
         "channels": [channel.value for channel in ConnectionChannel],
         "connections": by_channel,
         "from_address": from_address,
         "error": error,
+        "result": result,
+        "result_connection": by_channel.get(result.channel) if result else None,
     }
     if message:
         context["message"] = message
@@ -80,8 +87,11 @@ async def connect_email(request: Request) -> Response:
 
 @router.post(urls.CONNECTION_OAUTH_START, response_class=HTMLResponse)
 async def start_oauth(request: Request, channel: OAuthChannel) -> Response:
+    # After the consent, the api sends the browser back to this page with the result.
+    base = request.app.state.public_base_url or str(request.base_url).rstrip("/")
+    body = OAuthStartRequest(return_url=base + urls.CONNECTIONS)
     try:
-        started = await api(request).oauth_start(channel)
+        started = await api(request).oauth_start(channel, body)
     except ApiError as error:
         return await _page(request, error=error)
     # The api's answer is not trusted blindly: the browser goes to a web address only.

@@ -6,10 +6,12 @@ are declared here so that no later phase edits this file.
 
 from functools import lru_cache
 from typing import Annotated, Any, Self
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from promotor.origins import origin
 from promotor.schemas.enums import ChannelName, LandingExpiryAction
 
 # The local Compose database (docker-compose.yml). Production always sets PROMOTOR_DATABASE_URL.
@@ -78,6 +80,9 @@ class Settings(BaseSettings):
     instagram_app_id: str | None = None
     instagram_app_secret: SecretStr | None = None
     oauth_redirect_base_url: str | None = None
+    # The origins of the permitted OAuth return addresses (§13). Empty: none is permitted, and the
+    # callback always shows its page.
+    oauth_return_origins: Annotated[list[str], NoDecode] = []
 
     # --- Webhooks ---
     webhook_max_attempts: int = Field(default=8, ge=1)
@@ -104,6 +109,27 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_comma_separated(cls, value: Any) -> Any:
         return _split_commas(value)
+
+    @field_validator("oauth_return_origins", mode="before")
+    @classmethod
+    def _parse_origins(cls, value: Any) -> Any:
+        return _split_commas(value)
+
+    @field_validator("oauth_return_origins")
+    @classmethod
+    def _origins_only(cls, value: list[str]) -> list[str]:
+        normal = []
+        for entry in value:
+            found = origin(entry)
+            parts = urlsplit(entry)
+            if found is None or parts.path not in ("", "/") or parts.query:
+                # The entry is not repeated: the error goes to the log of the process.
+                raise ValueError(
+                    "oauth_return_origins must be origins such as https://tickets.example, "
+                    "with no path"
+                )
+            normal.append(found)
+        return normal
 
     @field_validator("agent_sales_milestones")
     @classmethod

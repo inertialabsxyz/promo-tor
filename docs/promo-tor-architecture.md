@@ -216,7 +216,7 @@ columns hold `MultiFernet` ciphertext.
 | `publish_attempts` | item_id, version_id, attempt_no, idempotency_key, checkpoint (jsonb), started_at, finished_at, outcome, error | FR-5, EV-6 |
 | `hosted_assets` | campaign_id, item_id, kind (`landing`, `poster_png`, `poster_jpeg`, `ended_page`, `cancelled_page`), key, public_url, sha256, expires_at, removed_at | FR-8, FR-9 |
 | `connections` | organisation_id, channel (`email`, `x`, `instagram`; unique per org), status (`connected`, `expired`, `revoked`), credentials_enc, scopes, account_ref, settings (jsonb), expires_at | FR-7 |
-| `oauth_states` | state, organisation_id, channel, verifier_enc, expires_at | OAuth round trip |
+| `oauth_states` | state, organisation_id, channel, verifier_enc, return_url, expires_at | OAuth round trip |
 | `webhook_outbox` | organisation_id, event_type, payload (jsonb), status (`pending`, `delivered`, `failed`), attempts, next_attempt_at | FR-13 |
 | `webhook_receipts` | organisation_id, delivery_id (unique per org), received_at | inbound de-duplication |
 | `audit_log` | organisation_id, campaign_id, item_id, action, actor_type (`staff`, `host`, `system`, `agent`), actor_ref, detail (jsonb), at | FR-14 |
@@ -361,6 +361,8 @@ address, and it calls the paths below as any client does. B.1 adds no path to th
 hash conflict, `501` not yet implemented, `502` promo-kit unreachable (or, in the OAuth callback,
 the platform). Validation details give
 the location, message and type of each error and never echo the request's values (EV-9).
+The OAuth callback is the one exception: a browser reads it, not a program, so it answers with a
+redirect to the host or a short page for people, never with JSON (§13, §19 item 69).
 
 | Method and path | Purpose | Phase |
 |---|---|---|
@@ -379,7 +381,7 @@ the location, message and type of each error and never echo the request's values
 | `POST /events/{host_event_ref}/cancel-pending`, `POST /organisation/cancel-pending` | kill switch (FR-12) | A.2 |
 | `GET /connections`, `DELETE /connections/{channel}` | list, disconnect (FR-7) | A.4 |
 | `PUT /connections/email` | connect Resend with an API key and from-address | A.4 |
-| `POST /connections/{channel}/oauth/start`, `GET /connections/{channel}/oauth/callback` | OAuth for `x`, `instagram` | A.5, A.6 |
+| `POST /connections/{channel}/oauth/start`, `GET /connections/{channel}/oauth/callback` | OAuth for `x`, `instagram`; optional start body `return_url`; the callback sends the browser back to it with a result code (§13) | A.5, A.6 |
 | `POST /events/{host_event_ref}/sales` | signed host webhook: sales pace (FR-15) | A.7 |
 | `GET /campaigns/{id}/proposals`, `GET /proposals/{id}` | list, read proposals (FR-17) | A.7 |
 | `POST /proposals/{id}/accept`, `/reject` | review a proposal (FR-18) | A.7 |
@@ -680,6 +682,40 @@ class ChannelAdapter(Protocol):
   `oauth_state_invalid`. A code the platform refuses is a `400` `oauth_exchange_failed`; a
   platform that does not answer is a `502` `oauth_provider_unavailable`. The start is audited
   with the member of staff; the redirect names nobody, so the connection is audited as `system`.
+- **Return to the host (inertialabsxyz/promo-tor#61).** The body of `oauth/start` can hold a
+  `return_url`: the address of the host's page where the person started. It is an absolute
+  `http:` or `https:` URL of at most 2048 characters, and its origin (the scheme, the host name
+  in lower case, and the port if the URL gives one) must be in `oauth_return_origins`. A URL
+  with a user name or a password, a fragment, white space, a control character or a backslash
+  is refused too. A refused address is a `400` `oauth_return_url_not_allowed`, and no state is
+  stored. `start` stores the address with the state. The callback takes `state`, `code` and
+  `error` as the platform gives them, and always ends with one result code
+  (`schemas.enums.OAuthResult`):
+
+  | Result | When | Status of the page |
+  |---|---|---|
+  | `connected` | the connection is stored | `200` |
+  | `oauth_consent_denied` | the platform sent `error=access_denied`: the person did not give access | `400` |
+  | `oauth_state_invalid` | no state, or a state that is unknown, used, expired or of a different channel | `400` |
+  | `oauth_exchange_failed` | the platform refused the code, sent a different `error`, or sent no code | `400` |
+  | `instagram_account_not_professional` | the Instagram account is not a Business or Creator account | `400` |
+  | `oauth_provider_unavailable` | the platform did not answer | `502` |
+  | `oauth_not_configured` | the settings of the platform were removed after the start | `409` |
+
+  If promo-tor knows the state (also an expired state, or the state of a different channel),
+  and the state has a return address whose origin is still permitted, the answer is a `303` to
+  that address with `channel=<channel>&result=<result>` added to its query. A `channel` or a
+  `result` that the address has already is replaced. Else the answer is a short HTML page in
+  plain words, with the result code and the status of the table. An unknown or used state has
+  no return address that promo-tor can trust, so it always gets the page. The state is checked
+  first, so a refused consent also uses up the state. Neither answer holds a token, the code,
+  the state or a secret (EV-9). Each has `Cache-Control: no-store` and
+  `Referrer-Policy: no-referrer`; the page has a Content-Security-Policy that permits no script
+  and no form (`default-src 'none'; style-src 'unsafe-inline'; base-uri 'none';
+  form-action 'none'; frame-ancestors 'none'`). The log record `oauth_callback_result` has the
+  channel and the result. The host shows the result on its page; for `connected` it reads
+  `GET /connections` for the account and the expiry. promo-tor does not trust the session of
+  the host: the state is the only link to the organisation.
 - **Instagram (A.6):** Instagram Login for a Business or Creator account (the Instagram API
   with Instagram Login, host `graph.instagram.com`); scopes `instagram_business_basic`,
   `instagram_business_content_publish` and `instagram_business_manage_insights` — read the
@@ -691,8 +727,8 @@ class ChannelAdapter(Protocol):
   settings. The account type is compared with no regard to letter case and to white space at
   its ends, and is stored in lower case (`business`, `media_creator`). An account of a
   different type, or with no type, is refused with a `400`
-  `instagram_account_not_professional`, and nothing is stored; `details.account_type` is the
-  type that Instagram gave (`null` if it gave none), and the log record has it too. There is
+  `instagram_account_not_professional`, and nothing is stored; the callback's page names the
+  type that Instagram gave (or says that it gave none), and the log record has it too. There is
   no refresh token: a
   long-lived token is refreshed with itself, and Instagram refuses one that has expired. Only
   the long-lived token is stored.
@@ -886,7 +922,10 @@ The evals follow the template's convention: pytest over a golden set, kept out o
   `asset_store_secret_key`, `asset_public_base_url`, `landing_expiry_days` (30),
   `landing_expiry_action` (`replace`).
 - **X / Instagram:** `x_client_id`, `x_client_secret`, `instagram_app_id`,
-  `instagram_app_secret`, `oauth_redirect_base_url`.
+  `instagram_app_secret`, `oauth_redirect_base_url`, `oauth_return_origins` (the origins of the
+  permitted return addresses, with a comma between them, for example
+  `https://promo-tor-console.fly.dev,https://tickets.example`; empty: no return address is
+  permitted, and the callback always shows its page; §13).
 - **Webhooks:** `webhook_max_attempts` (8), `webhook_signature_tolerance_seconds` (300).
 - **Agent:** `agent_enabled` (false), `agent_model` (`claude-opus-5-5`), `anthropic_api_key`,
   `agent_run_interval_seconds` (86400), `agent_post_review_delay_seconds` (86400),
@@ -903,7 +942,9 @@ of these:
 - **Console:** `api_base_url`, `api_key`, `inbound_webhook_secret` (for the host stand-in,
   §20.4), `testers` (`name:code` pairs with a comma between them), `session_secret`,
   `session_seconds` (604800), `organisation_name` (optional and not a secret: the name in the
-  venue field of the shell, §20.7; the api has no call that gives it).
+  venue field of the shell, §20.7; the api has no call that gives it), `public_base_url`
+  (optional and not a secret: the console's public address, for the return address of OAuth,
+  §20.3; without it, the address of the request).
 
 ---
 
@@ -1192,8 +1233,9 @@ These go beyond what the requirements state. Each is built as described unless c
     connects.
 58. **The browser gets the poster through the console** (§20.3). The console reads
     `GET /v1/blobs/{sha256}` with its API key and passes the image on, so the browser needs no key.
-59. **After OAuth consent the browser stays on the api's JSON answer** (§20.3; requirements §10
-    item 13). The tester goes back to the console by hand. A return address is a change to §7.
+59. **After OAuth consent the browser goes back to the console** (§13, §20.3; requirements §10
+    item 13, FR-7). The console gives its connections page as the return address, so the origin
+    of the console must be in the api's `oauth_return_origins`.
 60. **The webhook signature function moves to `signing.py`** (§20.1). `auth.py` imports the
     database models, so the console cannot import it. `auth.py` uses the moved function; the
     signature format (§8) does not change.
@@ -1227,6 +1269,15 @@ These go beyond what the requirements state. Each is built as described unless c
     "Unsubscribe" until promo-kit sets the `lang` of the body. The line above the link ("You
     are receiving this email because you opted in to updates.") is promo-kit's content, and
     promo-tor does not change it.
+69. **The OAuth callback answers a person, not a program** (§7, §13; inertialabsxyz/promo-tor#61).
+    It is the one answer of the api in HTML: the person who gave access is in a browser, and JSON
+    tells them nothing. The page has no link, because without a return address promo-tor does
+    not know the page of the host. A query that is not valid also gets the page, not the error
+    shape of §7.
+70. **The permitted return origins are a setting of the deployment** (§13, §15). A list for each
+    organisation needs an API to change it. One deployment serves the hosts that its operator
+    knows, so one list is sufficient. Add a list for each organisation if one deployment serves
+    hosts on different origins.
 
 ---
 
@@ -1307,9 +1358,14 @@ console has every function that a full campaign needs, and plain pages are suffi
 - **Errors.** The console shows the api's error code and its details. A `502` (promo-kit) is
   shown as "try again", and so is an api that does not answer (`api_unreachable`). The console
   never shows a secret, and the api never sends one (EV-9).
-- **Connecting X or Instagram.** The console calls `oauth/start` and sends the browser to the
-  `authorization_url`. The platform sends the browser back to the api's callback, not to the
-  console (§19 item 59).
+- **Connecting X or Instagram.** The console calls `oauth/start` with its connections page as
+  the `return_url` (`public_base_url` and `/connections`; without that setting, the address of
+  the request), and sends the browser to the `authorization_url`. After the consent, the api
+  sends the browser back to that page with `channel` and `result` (§13, §19 item 59). The page
+  shows the result in words for people. For `connected`: the channel, the status, the account
+  name and the expiry date, from `GET /connections`. For a refusal: why, and what to do; for
+  `instagram_account_not_professional`, how to change the account to a professional account in
+  the Instagram app. A result code that the console does not know is shown with the code.
 - **Results.** The campaign page shows the current state on each load (§19 item 57).
 - **Tabs.** The campaign page shows the items in tabs: "All", then one tab for each channel
   that the campaign has an item for (Instagram, X, Email, Web page). A tab is a link to the same

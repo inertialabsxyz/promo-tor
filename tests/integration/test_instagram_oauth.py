@@ -45,7 +45,7 @@ from tests.instagramming import (
     post_due,
 )
 from tests.scheduling import audit_actions, metric, tick
-from tests.xposting import callback, start_oauth, state_of
+from tests.xposting import callback, result_of, start_oauth, state_of
 
 from promotor import observability
 from promotor.channels.base import PermanentError, TransientError
@@ -334,18 +334,13 @@ async def test_a_personal_account_is_refused_with_a_clear_error(
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
 
     assert response.status_code == 400
-    assert response.json() == {
-        "error": "instagram_account_not_professional",
-        "details": {
-            "channel": "instagram",
-            # What Instagram gave, as it gave it (issue #62).
-            "account_type": account_type,
-            "message": (
-                "connect an Instagram Business or Creator account; "
-                "a personal account cannot be published to"
-            ),
-        },
-    }
+    assert result_of(response) == "instagram_account_not_professional"
+    # What Instagram gave, as it gave it (issue #62), and what to do, in words for people.
+    if not account_type:
+        assert "Instagram gave no account type." in response.text
+    else:
+        assert f"Instagram gave the account type <code>{account_type}</code>." in response.text
+    assert "Switch to professional account" in response.text
     # Nothing is stored, and the state is used up.
     assert await instagram_connection(rt, org) is None
     assert await _states(rt) == 0
@@ -368,8 +363,8 @@ async def test_an_account_type_that_is_not_text_is_refused(
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
 
     assert response.status_code == 400
-    assert response.json()["error"] == "instagram_account_not_professional"
-    assert response.json()["details"]["account_type"] is None
+    assert result_of(response) == "instagram_account_not_professional"
+    assert "Instagram gave no account type." in response.text
     assert await instagram_connection(rt, org) is None
 
 
@@ -381,7 +376,7 @@ async def test_a_long_account_type_is_cut_in_the_refusal(
 
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
 
-    assert response.json()["details"]["account_type"] == "x" * 64
+    assert f"<code>{'x' * 64}</code>" in response.text
 
 
 async def test_the_fragment_instagram_adds_to_its_redirect_is_not_part_of_the_code(
@@ -433,14 +428,11 @@ async def test_a_code_instagram_refuses_is_a_400_and_uses_up_the_state(
     refused = await callback(client, state_of(url), "a-code-instagram-never-issued", "instagram")
 
     assert refused.status_code == 400
-    assert refused.json() == {
-        "error": "oauth_exchange_failed",
-        "details": {"channel": "instagram"},
-    }
+    assert result_of(refused) == "oauth_exchange_failed"
     assert await instagram_connection(rt, org) is None
     assert await _states(rt) == 0
     again = await callback(client, state_of(url), instagram.authorize(url), "instagram")
-    assert again.json()["error"] == "oauth_state_invalid"
+    assert result_of(again) == "oauth_state_invalid"
 
 
 async def test_an_x_state_does_not_work_on_the_instagram_callback(
@@ -461,7 +453,7 @@ async def test_an_x_state_does_not_work_on_the_instagram_callback(
     response = await callback(client, "an-x-state-0123456789abcdef0123456789", "code", "instagram")
 
     assert response.status_code == 400
-    assert response.json()["error"] == "oauth_state_invalid"
+    assert result_of(response) == "oauth_state_invalid"
     assert instagram.calls == []
 
 
@@ -479,10 +471,7 @@ async def test_instagram_not_answering_during_the_round_trip_is_a_502(
     response = await callback(client, state_of(url), code, "instagram")
 
     assert response.status_code == 502
-    assert response.json() == {
-        "error": "oauth_provider_unavailable",
-        "details": {"channel": "instagram"},
-    }
+    assert result_of(response) == "oauth_provider_unavailable"
     assert await instagram_connection(rt, org) is None
 
 
@@ -495,7 +484,7 @@ async def test_nothing_is_stored_when_the_long_lived_exchange_is_refused(
     response = await callback(client, state_of(url), instagram.authorize(url), "instagram")
 
     assert response.status_code == 400
-    assert response.json()["error"] == "oauth_exchange_failed"
+    assert result_of(response) == "oauth_exchange_failed"
     assert await instagram_connection(rt, org) is None
 
 

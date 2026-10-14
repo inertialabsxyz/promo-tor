@@ -3,7 +3,8 @@
 The access and refresh tokens, the app's client secret, the PKCE verifier and the authorisation
 code are used only in requests to X. None of them appears in an API response, a log record, a
 stored row, an audit entry or a host notification — including when X rejects a token and echoes
-it back, when an exchange or a refresh fails, or when X does not answer (NFR-3).
+it back, when an exchange or a refresh fails, or when X does not answer (NFR-3). The address
+that the callback sends the browser back to holds none of them either (FR-7).
 """
 
 import base64
@@ -23,7 +24,7 @@ from tests.fakes.promokit import FakePromoKit
 from tests.fakes.x import CLIENT_ID, CLIENT_SECRET, CREATE, TOKEN, FakeX, error_response
 from tests.helpers import Org
 from tests.scheduling import tick
-from tests.xposting import connect_x, state_of, x_item, x_settings, x_transport
+from tests.xposting import connect_x, result_of, state_of, x_item, x_settings, x_transport
 
 from promotor import observability
 from promotor.api.app import create_app
@@ -36,6 +37,10 @@ from promotor.runtime import Runtime
 from promotor.schemas.enums import ChannelName, OAuthChannel
 from promotor.webhooks import outbound
 
+# The host's page that the browser goes back to after the consent (architecture §13).
+RETURN_ORIGIN = "https://host.example"
+RETURN_URL = RETURN_ORIGIN + "/connections"
+
 
 @pytest.fixture
 def x(clock: FakeClock) -> FakeX:
@@ -44,7 +49,7 @@ def x(clock: FakeClock) -> FakeX:
 
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
-    return x_settings(settings)
+    return x_settings(settings).model_copy(update={"oauth_return_origins": [RETURN_ORIGIN]})
 
 
 @pytest.fixture
@@ -79,6 +84,8 @@ class Recorder:
         self.client = client
         self.org = org
         self.seen: list[str] = []
+        # The return address that `connect` gives, if any (architecture §13).
+        self.return_url: str | None = None
 
     async def request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         kwargs.setdefault("headers", self.org.headers)
@@ -87,8 +94,9 @@ class Recorder:
         self.seen.append(f"{response.status_code}\n{headers}\n{response.text}")
         return response
 
-    async def start(self) -> str:
-        response = await self.request("POST", "/v1/connections/x/oauth/start")
+    async def start(self, return_url: str | None = None) -> str:
+        body = {"return_url": return_url} if return_url is not None else None
+        response = await self.request("POST", "/v1/connections/x/oauth/start", json=body)
         url: str = response.json()["authorization_url"]
         return url
 
@@ -103,10 +111,10 @@ class Recorder:
 
     async def connect(self, x: FakeX) -> str:
         """The whole round trip. Returns the authorisation code X issued."""
-        url = await self.start()
+        url = await self.start(self.return_url)
         code = x.authorize(url)
         response = await self.callback(state_of(url), code)
-        assert response.status_code == 200, response.text
+        assert result_of(response) == "connected", response.text
         return code
 
     async def look_around(self, item_id: str) -> None:
@@ -171,21 +179,21 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
 
         # 1. Round trips that fail: a bad state, a code X refuses, X down, X not naming the
         #    account after it issued tokens — and one nobody finishes.
-        await recorder.start()
+        await recorder.start(RETURN_URL)
         await recorder.callback("no-such-state-0123456789abcdef", "a-code-0123456789abcdef")
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append("a-code-x-never-issued-0123456789")
         await recorder.callback(state_of(url), codes[-1])
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append(x.authorize(url))
         x.unreachable = True
         await recorder.callback(state_of(url), codes[-1])
         x.unreachable = False
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append(x.authorize(url))
         x.fail("me", "service_unavailable")
         await recorder.callback(state_of(url), codes[-1])
-        url = await recorder.start()
+        url = await recorder.start(RETURN_URL)
         codes.append(x.authorize(url))
         x.time_out(TOKEN, applied=True)
         await recorder.callback(state_of(url), codes[-1])
@@ -247,7 +255,8 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
         await tick(rt)
         await recorder.look_around(rejected)
 
-        # 7. Connect once more, then disconnect.
+        # 7. Connect once more, back to the host's return address, then disconnect.
+        recorder.return_url = RETURN_URL
         codes.append(await recorder.connect(x))
         await outbound.deliver_due(rt, clock.now())
         await recorder.request("DELETE", "/v1/connections/x")
@@ -266,9 +275,12 @@ async def test_no_x_secret_appears_in_any_response_log_row_or_notification(
     assert len(x.posts) == 3
     assert '"failure_code":"connection_expired"' in responses
     assert '"failure_code":"channel_error"' in responses
-    assert '"error":"oauth_state_invalid"' in responses
-    assert '"error":"oauth_exchange_failed"' in responses
-    assert '"error":"oauth_provider_unavailable"' in responses
+    # A state promo-tor does not know gets the page; a known one goes back to the host.
+    assert '<code id="result">oauth_state_invalid</code>' in responses
+    assert f"location: {RETURN_URL}?channel=x&result=oauth_exchange_failed" in responses
+    assert f"location: {RETURN_URL}?channel=x&result=oauth_provider_unavailable" in responses
+    assert f"location: {RETURN_URL}?channel=x&result=connected" in responses
+    assert '<code id="result">connected</code>' in responses
     assert "connect X again" in responses
     for event_name in (
         "oauth_started",

@@ -195,9 +195,12 @@ def test_fly_runs_the_console_as_a_second_app_with_no_release_command_and_no_sec
     assert console["processes"] == {"console": " ".join(CONSOLE_COMMAND)}
     # The console has no database, thus no migration step.
     assert "deploy" not in console
-    # The only value in the file is the public address of the api app. Each other console
-    # setting is a secret, set with `fly secrets`.
-    assert console["env"] == {f"{CONSOLE_PREFIX}API_BASE_URL": f"https://{fly['app']}.fly.dev"}
+    # The only values in the file are the public addresses of the api app and of the console
+    # app. Each other console setting is a secret, set with `fly secrets`.
+    assert console["env"] == {
+        f"{CONSOLE_PREFIX}API_BASE_URL": f"https://{fly['app']}.fly.dev",
+        f"{CONSOLE_PREFIX}PUBLIC_BASE_URL": f"https://{console['app']}.fly.dev",
+    }
     assert set(console) == {
         "app",
         "primary_region",

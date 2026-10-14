@@ -48,6 +48,7 @@ from promotor.schemas import (
     EmailConnectionRequest,
     EventChangeRequest,
     EventIn,
+    OAuthStartRequest,
     ProposalAcceptRequest,
     ProposalRejectRequest,
     RegenerateRequest,
@@ -218,10 +219,16 @@ EVENT = EventIn(
 )
 
 
+# The console's connections page, the return address after the consent (architecture §20.3).
+RETURN_URL = "https://console.test/connections"
+
+
 @pytest.fixture
 def settings(settings: Settings) -> Settings:
     # The fake channel, the agent's proposals and the X OAuth configuration.
-    return agent_on(x_settings(settings))
+    return agent_on(x_settings(settings)).model_copy(
+        update={"oauth_return_origins": ["https://console.test"]}
+    )
 
 
 @pytest.fixture
@@ -361,8 +368,9 @@ async def test_each_api_client_method_sends_the_call_of_the_table(
     # The key itself reaches the api, not the mask of a `SecretStr`.
     assert json.loads(request.content) == {"api_key": RESEND_KEY, "from_address": FROM_ADDRESS}
     assert connection.channel == "email" and connection.status == "connected"
-    started = await api.oauth_start(OAuthChannel.X)
-    checker.check("oauth_start", channel="x")
+    started = await api.oauth_start(OAuthChannel.X, OAuthStartRequest(return_url=RETURN_URL))
+    request = checker.check("oauth_start", channel="x")
+    assert json.loads(request.content) == {"return_url": RETURN_URL}
     assert started.authorization_url.startswith("https://")
     assert await api.disconnect(ConnectionChannel.EMAIL) is None
     checker.check("disconnect", channel="email")

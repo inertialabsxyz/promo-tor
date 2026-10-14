@@ -34,6 +34,7 @@ def test_the_fields_are_those_of_the_architecture() -> None:
         "session_secret",
         "session_seconds",
         "organisation_name",
+        "public_base_url",
     }
 
 

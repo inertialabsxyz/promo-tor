@@ -73,6 +73,10 @@ platform.
 `PROMOTOR_OAUTH_REDIRECT_BASE_URL` is the public address of the api, without a path, for example
 `https://promotor.example`.
 
+`PROMOTOR_OAUTH_RETURN_ORIGINS` is for X and Instagram too: the origins of the pages that the
+browser can go back to after the consent, with a comma between them (§6.5). For example
+`https://promo-tor-console.fly.dev,https://tickets.example`.
+
 ### 2.3 Campaign agent
 
 The agent is off by default. To set it to on:
@@ -240,10 +244,13 @@ Notes:
 3. Set `PROMOTOR_X_CLIENT_ID` and `PROMOTOR_X_CLIENT_SECRET` from the app's OAuth 2.0 keys.
 4. Buy API credit. X charges for each request (architecture §19 item 29). When the credit is
    used up, the X items fail with `channel_error`.
-5. Connect the organisation:
-   1. Call `POST /v1/connections/x/oauth/start`. The response has an `authorization_url`.
-   2. Open the URL in a browser, as the centre's X account, and give access.
-   3. X sends the browser back to the callback URL. The connection is then `connected`.
+5. Connect the organisation from the console ("Connections", §10) or from the host (§6.5):
+   1. The console or the host calls `POST /v1/connections/x/oauth/start` with a `return_url`.
+      The response has an `authorization_url`.
+   2. The browser goes to that URL. Sign in as the centre's X account, and give access.
+   3. X sends the browser to the callback URL of the api, and the api sends it back to the
+      return address with the result (§6.5). The page says, in plain words, if the connection
+      is `connected` or why it is not.
 
 promo-tor asks for the scopes `tweet.read`, `tweet.write`, `users.read` and `offline.access`.
 The worker refreshes the token automatically.
@@ -260,12 +267,50 @@ The worker refreshes the token automatically.
 5. Set `PROMOTOR_INSTAGRAM_APP_ID` and `PROMOTOR_INSTAGRAM_APP_SECRET` from the Instagram app
    settings. These are not the IDs of the Meta app.
 6. Set the asset store variables (§6.1). Instagram downloads the poster from its public URL.
-7. Connect the organisation in the same way as for X, with `instagram` in the path:
-   `POST /v1/connections/instagram/oauth/start`.
+7. Connect the organisation in the same way as for X (§6.3, step 5), with `instagram` in the
+   path: `POST /v1/connections/instagram/oauth/start`.
+
+If the Instagram account is a personal account, promo-tor refuses it, and the page says
+`instagram_account_not_professional`. Change the account in the Instagram app: Settings →
+Account type and tools → Switch to professional account. Then connect again.
 
 promo-tor asks for the scopes `instagram_business_basic`, `instagram_business_content_publish`
 and `instagram_business_manage_insights`. The token is valid for 60 days. The worker refreshes it
 near the end of that time. If the worker is stopped through that time, connect the account again.
+
+### 6.5 Return to the host after the consent
+
+After the consent of X or Instagram, the api sends the browser back to the page where the
+connection started (architecture §13).
+
+1. Put the origin of each page that starts a connection in `PROMOTOR_OAUTH_RETURN_ORIGINS`: the
+   console (§10) and the connections page of the ticket system. An origin is the scheme, the
+   host name and the port if it is not the default, with no path: `https://tickets.example`.
+2. The host sends its page as `return_url` in the body of the start call:
+
+   ```
+   POST /v1/connections/instagram/oauth/start
+   {"return_url": "https://tickets.example/admin/connections"}
+   ```
+
+   An address on a different origin is a `400` `oauth_return_url_not_allowed`.
+3. After the consent, the browser comes back to that address with two more query parameters:
+   `channel` (`x` or `instagram`) and `result`. The address has no token and no code.
+
+| `result` | What to tell the person |
+|---|---|
+| `connected` | The channel is connected. Read `GET /v1/connections` for the account and the expiry date. |
+| `oauth_consent_denied` | Access was not given on the platform. Connect again and give access. |
+| `oauth_state_invalid` | The connection took too long (10 minutes) or was used already. Connect again. |
+| `oauth_exchange_failed` | The platform refused the connection. Connect again. |
+| `instagram_account_not_professional` | The Instagram account must be a Business or Creator account. In the Instagram app: Settings → Account type and tools → Switch to professional account. Then connect again. |
+| `oauth_provider_unavailable` | The platform did not answer. Try again later. |
+| `oauth_not_configured` | promo-tor is not set up for this channel. Tell the operator. |
+
+Treat a different `result` as "the connection did not complete", and show its code.
+
+Without a `return_url`, or if the origin is not permitted any more, the api shows a short page
+with the result in plain words. The page has no link back: go back to the host by hand.
 
 ---
 
@@ -486,8 +531,9 @@ There are two places to run it:
 | `PROMOTOR_CONSOLE_SESSION_SECRET` | The session key: 32 characters or more (§10.2). |
 | `PROMOTOR_CONSOLE_SESSION_SECONDS` | Optional. How long a login stays. The default is `604800` (seven days). |
 | `PROMOTOR_CONSOLE_ORGANISATION_NAME` | Optional. The name of the organisation, for example `Efímera`. The pages show it in the venue field at the top. Without it there is no venue field. |
+| `PROMOTOR_CONSOLE_PUBLIC_BASE_URL` | Optional. The public address of the console, without a path, for example `https://promo-tor-console.fly.dev`. After the consent of X or Instagram, the browser comes back to its connections page. Without it, the console uses the address of the request. Put its origin in the api's `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). |
 
-All of them except the address, the session time and the name of the organisation are secrets. The console does not start if
+All of them except the two addresses, the session time and the name of the organisation are secrets. The console does not start if
 a necessary variable is not set, if there is no tester, or if a name, a code or the session key
 does not agree with §10.2.
 
@@ -566,7 +612,7 @@ has one public host name, and the host name of the `promo-tor` app goes to the a
 | The image | `[build]`: Fly builds the same `Dockerfile`. |
 | **console** | The one process group. `[http_service]` sends the public HTTPS traffic to port 8080 and uses `GET /healthz` as the health check. |
 | Migration step | None. The file has no release command: the console has no database. |
-| `[env]` | `PROMOTOR_CONSOLE_API_BASE_URL` only. All other variables are secrets. |
+| `[env]` | `PROMOTOR_CONSOLE_API_BASE_URL` and `PROMOTOR_CONSOLE_PUBLIC_BASE_URL` only. All other variables are secrets. |
 
 Fly stops the console Machine when there are no requests, and starts it again for the next
 request. This is safe: the console keeps no state. The first page after a stop can take some
@@ -577,7 +623,12 @@ Before the first release:
 - If the name of the api app is not `promo-tor`, change `PROMOTOR_CONSOLE_API_BASE_URL` in
   `fly.console.toml`.
 - If `promo-tor-console` is not available, use a different name. Put it in `app` in
-  `fly.console.toml` and in the commands below.
+  `fly.console.toml`, in `PROMOTOR_CONSOLE_PUBLIC_BASE_URL` and in the commands below.
+- Put the console's address in the api's `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). It is not a
+  secret, but `fly.toml` does not name the console, so set it with `fly secrets set`:
+  `fly secrets set -a promo-tor PROMOTOR_OAUTH_RETURN_ORIGINS='https://promo-tor-console.fly.dev'`.
+  Add the origin of the ticket system with a comma. Without the console's address, the browser
+  stays on the api's page after the consent of X or Instagram.
 
 The first release (one time):
 
@@ -660,5 +711,7 @@ uses the same tester login, and it calls the api in production through its publi
 - Use the address `http://localhost:8080`, not the IP address of the machine.
 - `make console` starts the console with the variables of the `.env` file of the repository, on
   all the network addresses of the machine. Use it for development only.
-- To connect X or Instagram, the browser goes to the platform and then to the api. Go back to the
-  console by hand and load the connections page again (architecture §19 item 59).
+- To connect X or Instagram, the browser goes to the platform, then to the api, and then back to
+  the connections page of the console. For this, `http://localhost:8080` must be in the api's
+  `PROMOTOR_OAUTH_RETURN_ORIGINS` (§6.5). If it is not, the api shows a page with the result: go
+  back to the console by hand.

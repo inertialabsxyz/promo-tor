@@ -138,7 +138,7 @@ D3 says that the ticket system hosts the review screen. That stays true for the 
 - a sold-out event pauses pending items, notifies the host, and triggers the campaign agent to propose a sold-out replacement (FR-19).
 Already-published items are never edited or deleted automatically; the host is notified so staff can decide.
 
-**FR-7 — Connect channels.** An organisation connects each channel once via the platform's OAuth flow (Instagram, X) or an API key (email provider). Connections request the read scopes needed for post metrics (FR-15) alongside publishing scopes. Tokens are stored encrypted, refreshed automatically, and can be disconnected. An expired or revoked connection fails the affected items with a clear status rather than silently dropping them.
+**FR-7 — Connect channels.** An organisation connects each channel once via the platform's OAuth flow (Instagram, X) or an API key (email provider). Connections request the read scopes needed for post metrics (FR-15) alongside publishing scopes. Tokens are stored encrypted, refreshed automatically, and can be disconnected. An expired or revoked connection fails the affected items with a clear status rather than silently dropping them. After the platform's consent, the person comes back to the screen where the connection started and reads, in plain words, that it worked, or why it did not and what to do. The host gives a return address when it starts the flow; promo-tor sends the browser to it with the channel and a result code, and with no token, code or secret in the address. promo-tor accepts only a return address on an origin that the deployment permits, so the flow is not an open redirect. Without a return address, promo-tor shows a short page for people, not JSON.
 
 **FR-8 — Landing page hosting.** An approved landing page is rendered to static HTML (including the `Event` JSON-LD) and published to a public URL. The visible text of the page shows the date, the venue and the price of the event and a link to its ticket address, when the event has them. A visitor sees these, and the heading, on the first screen: the poster does not fill it. These facts come from the event (D4) and are part of the content that staff approve (D2). It expires a configurable period after the event, after which it is removed or replaced with an "event has ended" page.
 
@@ -179,7 +179,7 @@ Proposals never target already-published items. The number of open proposals per
 - approve each item. The approval carries the content hash and the facts version that the screen showed; a refusal because one of them changed is shown as "the content changed, look again";
 - set or change a slot, and publish now;
 - pause, resume and cancel one item, and use the kill switch for an event. The console names the kill switch "Stop all planned posts" and asks for a confirmation before it;
-- connect and disconnect the channels, and see the status of each connection;
+- connect and disconnect the channels, and see the status of each connection. After the platform's consent, the browser comes back to the console's connections page, which says in plain words that the connection worked (with the account and the expiry), or why it did not and what to do;
 - see the campaign agent's proposals, and accept or reject each one. The console names them "Suggestions".
 Each of these is a call to the public API (NFR-9). The console adds no action that the API does not have.
 
@@ -264,7 +264,7 @@ The console shows for each item only the actions that the status of the item per
 10. **Sales pace signal** — *working default:* the host sends tickets sold, capacity and an as-of time. How often is the host's choice.
 11. **Proposal notifications** — *working default:* the host webhook only. Should staff also be notified directly (e.g. email) when a time-sensitive proposal is raised?
 12. **The console after the test period** — it is removed from the internet before public testing (D11). *Working default:* the operator runs it on a local machine when it is necessary, with the same tester login. A console on a server behind an access service is the alternative.
-13. **Return to the console after a channel is connected** — X and Instagram send the browser to the API's callback, and its answer is JSON. *Working default:* the tester goes back to the console by hand, and its connections page shows the new status. A return address would be a change to the API contract.
+13. ~~**Return to the console after a channel is connected**~~ — *resolved* (inertialabsxyz/promo-tor#61): the host gives a return address at the start of the OAuth flow, and the callback sends the browser back to it with a result code (FR-7). The console and the ticket system use the same result codes.
 
 "Working default" items are built as configuration with the stated default and still need confirming; the architecture doc (§19) lists them with the other choices made there.
 
@@ -293,7 +293,7 @@ promo-tor generates no marketing copy of its own — quality of content is promo
 - **EV-6 — Idempotent publishing.** Retrying a publish after a timeout or crash produces exactly one post/send. *(FR-5, NFR-2)*
 - **EV-7 — Schedule correctness.** Items publish at their scheduled time (time-zone aware), and missed slots honour the grace window. *(FR-4, NFR-2)*
 - **EV-8 — Channel constraints.** Content sent to each adapter meets that platform's limits and formats (e.g. JPEG at a public URL for Instagram). *(FR-9, FR-11)*
-- **EV-9 — Secrets stay secret.** Channel tokens and provider keys never appear in API responses or logs; the console's API key, webhook secret, access codes and session key never appear in its pages, responses or logs. *(NFR-3, NFR-9)*
+- **EV-9 — Secrets stay secret.** Channel tokens and provider keys never appear in API responses or logs; the console's API key, webhook secret, access codes and session key never appear in its pages, responses or logs. After an OAuth consent, the browser is sent only to a permitted return address, and that address holds no token, authorisation code or secret. *(NFR-3, NFR-9, FR-7)*
 - **EV-10 — No recipient PII.** No recipient personal data is accepted or stored — including in metrics intake. *(D5, NFR-4, FR-15)*
 - **EV-11 — Agent only proposes.** Nothing the campaign agent does, by any tool call, approves, publishes, schedules, cancels or edits an item; its only effects are proposals (and promo-kit regenerate calls). An open or rejected proposal never publishes. *(D9, NFR-8)*
 - **EV-12 — Acceptance is approval.** Accepting a proposal records an approval, by the acting user, bound to the hash of the exact content accepted (including staff edits); that content then satisfies EV-1 and EV-2 like any other approved item. *(FR-18, D2)*

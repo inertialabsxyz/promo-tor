@@ -43,6 +43,11 @@ documented at developers.facebook.com/docs/instagram-platform on 2026-10-03:
 
 No token, client secret, authorisation code or PKCE verifier is ever logged, returned or put in
 an error message (EV-9).
+
+After the consent, the browser goes back to the host's return address with the result, or sees a
+short page (`callback`; inertialabsxyz/promo-tor#61). Only a return address on a permitted origin
+is stored, so the callback is not an open redirect, and the address it sends the browser to holds
+no token, code or state.
 """
 
 import base64
@@ -53,7 +58,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Protocol
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import httpx
 import structlog
@@ -61,7 +66,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from promotor import __version__
-from promotor.api.errors import Conflict, UpstreamUnavailable, ValidationFailed
+from promotor.api.errors import ApiError, Conflict, UpstreamUnavailable, ValidationFailed
 from promotor.audit import service as audit
 from promotor.auth import SYSTEM_ACTOR, Actor
 from promotor.channels.base import PermanentError, TransientError
@@ -69,12 +74,14 @@ from promotor.connections import crypto, service
 from promotor.db.models import Connection, OAuthState
 from promotor.db.session import session_scope
 from promotor.observability import TOKEN_REFRESH_FAILURES, register_secret
+from promotor.origins import origin
 from promotor.runtime import Runtime
 from promotor.schemas.enums import (
     ConnectionChannel,
     ConnectionStatus,
     FailureCode,
     OAuthChannel,
+    OAuthResult,
 )
 
 log = structlog.get_logger(__name__)
@@ -86,6 +93,12 @@ REFRESH_MARGIN_SECONDS = 900
 # An adapter about to use a token refreshes it first if it has less than this left.
 USE_MARGIN_SECONDS = 60
 REQUEST_TIMEOUT_SECONDS = 30.0
+# The longest `state` and `code` that the callback reads. A longer one is not a value that
+# promo-tor or the platform gave.
+MAX_STATE_LENGTH = 500
+MAX_CODE_LENGTH = 2000
+# The `error` of the platform's redirect when the person did not give access (RFC 6749 §4.1.2.1).
+CONSENT_DENIED_ERROR = "access_denied"
 USER_AGENT = f"promo-tor/{__version__}"
 
 X_AUTHORIZE_URL = "https://x.com/i/oauth2/authorize"
@@ -515,10 +528,21 @@ async def start(
     organisation_id: uuid.UUID,
     channel: OAuthChannel,
     actor: Actor,
+    return_url: str | None = None,
 ) -> tuple[str, OAuthState]:
-    """Begin an OAuth round trip. Returns the authorisation URL and the stored state."""
+    """Begin an OAuth round trip. Returns the authorisation URL and the stored state.
+    `return_url` is the host's page that the callback sends the browser back to."""
     provider = _provider(channel)
     uri = _configured_redirect_uri(rt, provider)
+    if return_url is not None and not _permitted(rt, return_url):
+        # The address is not repeated: the host knows what it sent.
+        raise ValidationFailed(
+            "oauth_return_url_not_allowed",
+            {
+                "channel": channel.value,
+                "message": "the return_url must be an http or https address on a permitted origin",
+            },
+        )
     now = rt.clock.now()
     # States nobody came back with.
     await session.execute(delete(OAuthState).where(OAuthState.expires_at <= now))
@@ -530,6 +554,7 @@ async def start(
         channel=channel.value,
         # Encrypting it also masks it in every log record from here on (EV-9).
         verifier_enc=crypto.encrypt_credentials(rt.settings, {"verifier": verifier}),
+        return_url=return_url,
         expires_at=now + timedelta(seconds=STATE_TTL_SECONDS),
         created_at=now,
     )
@@ -548,13 +573,69 @@ async def start(
     return url, state
 
 
+@dataclass(frozen=True)
+class CallbackOutcome:
+    """How a callback ended, and where the browser goes: the host's return address, with the
+    result added (`return_to`), or, if it is `None`, the callback's own page."""
+
+    result: OAuthResult
+    return_to: str | None
+    # For `instagram_account_not_professional`: the type that Instagram gave (issue #62). The
+    # page shows it; the return address does not carry it.
+    account_type: str | None = None
+
+
+async def callback(
+    rt: Runtime,
+    session: AsyncSession,
+    channel: OAuthChannel,
+    *,
+    state: str | None,
+    code: str | None,
+    error: str | None,
+) -> CallbackOutcome:
+    """The platform's redirect, with the values as the platform gave them. It always ends with
+    a result: an error of the round trip is not raised, it is the result."""
+    stored = await _take_state(rt, state)
+    account_type = None
+    try:
+        known = _checked(rt, channel, stored)
+        if error is not None:
+            # The platform's error name is short and not a secret; anything else is not logged.
+            name = error if error.isascii() and error.isidentifier() and len(error) <= 64 else None
+            log.warning("oauth_consent_not_given", channel=channel.value, platform_error=name)
+            result = (
+                OAuthResult.CONSENT_DENIED
+                if error == CONSENT_DENIED_ERROR
+                else OAuthResult.EXCHANGE_FAILED
+            )
+            raise ValidationFailed(result.value, {"channel": channel.value})
+        if not code or len(code) > MAX_CODE_LENGTH:
+            raise ValidationFailed(OAuthResult.EXCHANGE_FAILED.value, {"channel": channel.value})
+        await complete(rt, session, channel, known, code)
+        result = OAuthResult.CONNECTED
+    except ApiError as exc:
+        # Nothing of a round trip that failed is stored.
+        await session.rollback()
+        result = _result_of(exc)
+        if isinstance(exc.details, dict) and isinstance(exc.details.get("account_type"), str):
+            account_type = exc.details["account_type"]
+    return_to = _return_to(rt, stored, channel, result)
+    log.info(
+        "oauth_callback_result",
+        channel=channel.value,
+        result=result.value,
+        returned=return_to is not None,
+    )
+    return CallbackOutcome(result=result, return_to=return_to, account_type=account_type)
+
+
 async def complete(
-    rt: Runtime, session: AsyncSession, channel: OAuthChannel, *, state: str, code: str
+    rt: Runtime, session: AsyncSession, channel: OAuthChannel, stored: OAuthState, code: str
 ) -> Connection:
     """Finish an OAuth round trip: exchange the code and store the connection. The organisation
     comes from the stored `state`, because the platform's redirect carries no API key."""
     provider = _provider(channel)
-    stored = await _consume_state(rt, channel, state)
     # Only after the state is known: the redirect carries no API key, so before this point the
     # caller could be anyone, and a masked value is masked in every later log record.
     register_secret(code)
@@ -597,13 +678,21 @@ async def complete(
     return connection
 
 
-async def _consume_state(rt: Runtime, channel: OAuthChannel, state: str) -> OAuthState:
+async def _take_state(rt: Runtime, state: str | None) -> OAuthState | None:
     """Take the state out of the store, in a transaction of its own: whatever happens next, it
-    cannot be used again. An unknown, used, expired or other channel's state is refused."""
+    cannot be used again. `None` if promo-tor does not know it (or it is used)."""
+    if not state or len(state) > MAX_STATE_LENGTH:
+        return None
     async with session_scope(rt.sessionmaker) as session:
         stored: OAuthState | None = await session.scalar(
             delete(OAuthState).where(OAuthState.state == state).returning(OAuthState)
         )
+    return stored
+
+
+def _checked(rt: Runtime, channel: OAuthChannel, stored: OAuthState | None) -> OAuthState:
+    """The state, if it can finish this round trip. An unknown, used, expired or other
+    channel's state is refused."""
     if stored is None or stored.channel != channel.value or stored.expires_at <= rt.clock.now():
         raise _state_invalid()
     return stored
@@ -611,6 +700,38 @@ async def _consume_state(rt: Runtime, channel: OAuthChannel, state: str) -> OAut
 
 def _state_invalid() -> ValidationFailed:
     return ValidationFailed("oauth_state_invalid", "the state is unknown, used or expired")
+
+
+def _result_of(exc: ApiError) -> OAuthResult:
+    try:
+        return OAuthResult(exc.code)
+    except ValueError:
+        log.warning("oauth_callback_unexpected_error", error=exc.code)
+        return OAuthResult.EXCHANGE_FAILED
+
+
+def _permitted(rt: Runtime, url: str) -> bool:
+    """Whether `url` can be a return address: its origin is in `oauth_return_origins`."""
+    found = origin(url)
+    return found is not None and found in rt.settings.oauth_return_origins
+
+
+def _return_to(
+    rt: Runtime, stored: OAuthState | None, channel: OAuthChannel, result: OAuthResult
+) -> str | None:
+    """The state's return address with `channel` and `result` added to its query, or `None`.
+    Only a state that promo-tor knows has an address that can be trusted, and the origin is
+    checked again: the permitted origins can change in the ten minutes of a round trip."""
+    if stored is None or stored.return_url is None or not _permitted(rt, stored.return_url):
+        return None
+    parts = urlsplit(stored.return_url)
+    query = [
+        (name, value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        if name not in ("channel", "result")
+    ]
+    query += [("channel", channel.value), ("result", result.value)]
+    return urlunsplit(parts._replace(query=urlencode(query)))
 
 
 # --- Token refresh -----------------------------------------------------------------------------

@@ -6,6 +6,8 @@ field name of the API, and a date is a date for people in the time zone of the v
 values (the status of the API, a time with its offset) stay on the page, in "Technical details".
 """
 
+import re
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -89,6 +91,35 @@ FAILURE_WORDS = {
     "channel_error": "The channel gave an error.",
     "approval_invalid": "The approval was not valid at the planned time.",
 }
+# The result of a connection to X or Instagram, after the consent (architecture §13, §20.3): what
+# occurred, and what to do. `{channel}` is the name of the platform. The code stays on the page.
+_AGAIN = "Connect {channel} again."
+CONNECTION_RESULT_WORDS = {
+    "oauth_consent_denied": ("Access was not given on {channel}.", (_AGAIN,)),
+    "oauth_state_invalid": (
+        "The connection took more than 10 minutes, or it was used already.",
+        (_AGAIN,),
+    ),
+    "oauth_exchange_failed": (
+        "{channel} did not accept the connection.",
+        (_AGAIN, "If this occurs again, tell the operator."),
+    ),
+    "instagram_account_not_professional": (
+        "This Instagram account is a personal account. promo-tor can publish only to a Business "
+        "or Creator account.",
+        (
+            "In the Instagram app, go to Settings → Account type and tools → Switch to "
+            "professional account.",
+            "Then connect Instagram again.",
+        ),
+    ),
+    "oauth_provider_unavailable": (
+        "{channel} did not answer.",
+        ("Wait some minutes, then connect {channel} again.",),
+    ),
+    "oauth_not_configured": ("promo-tor is not set up for {channel}.", ("Tell the operator.",)),
+}
+_RESULT_CODE = re.compile(r"[a-z_]{1,64}")
 SUGGESTION_WORDS = {
     "new_post": "New post",
     "reschedule": "Change the time of a post",
@@ -154,6 +185,39 @@ def failure_words(code: Any) -> str:
 def channel_words(channel: Any) -> str:
     plain = _plain(channel)
     return CHANNEL_WORDS.get(plain, _readable(plain))
+
+
+@dataclass(frozen=True)
+class ConnectionResult:
+    """The result of a connection, in words for people."""
+
+    channel: str
+    code: str
+    connected: bool
+    headline: str
+    lines: tuple[str, ...]
+
+
+def connection_result(channel: str | None, code: str | None) -> ConnectionResult | None:
+    """The result that the api put in the address of the connections page, after the consent of
+    X or Instagram. `None` if the address has no result for one of these channels. A code that
+    the console does not know is shown with the code."""
+    if channel not in PLATFORM_WORDS or not code:
+        return None
+    name = PLATFORM_WORDS[channel]
+    shown = code if _RESULT_CODE.fullmatch(code) else "unknown"
+    if shown == "connected":
+        return ConnectionResult(channel, shown, True, f"{name} is connected.", ())
+    what, steps = CONNECTION_RESULT_WORDS.get(
+        shown, ("The connection did not complete.", (_AGAIN,))
+    )
+    return ConnectionResult(
+        channel,
+        shown,
+        False,
+        f"{name} is not connected. " + what.format(channel=name),
+        tuple(step.format(channel=name) for step in steps),
+    )
 
 
 def suggestion_words(kind: Any) -> str:

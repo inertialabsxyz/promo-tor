@@ -102,8 +102,8 @@ them all.
 |---|---|---|
 | **Landing page** | `PROMOTOR_ASSET_STORE_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY`, `_SECRET_KEY` and `PROMOTOR_ASSET_PUBLIC_BASE_URL` (an S3-compatible store; Cloudflare R2 in production) | No connection is necessary. |
 | **Email** | None | `PUT /v1/connections/email` with the Resend API key and a verified from-address. The host sends the Resend segment ID as `email_list_id` when it makes the campaign. |
-| **X** | `PROMOTOR_X_CLIENT_ID`, `PROMOTOR_X_CLIENT_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL` | `POST /v1/connections/x/oauth/start`, then X sends the browser to `GET /v1/connections/x/oauth/callback`. |
-| **Instagram** | `PROMOTOR_INSTAGRAM_APP_ID`, `PROMOTOR_INSTAGRAM_APP_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL`, and the asset store settings (Instagram downloads the poster from its public URL) | `POST /v1/connections/instagram/oauth/start`, then the callback, as for X. The account must be a Business or Creator account. |
+| **X** | `PROMOTOR_X_CLIENT_ID`, `PROMOTOR_X_CLIENT_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL`, and `PROMOTOR_OAUTH_RETURN_ORIGINS` (the origins of the permitted `return_url`) | `POST /v1/connections/x/oauth/start` with a `return_url`, then X sends the browser to `GET /v1/connections/x/oauth/callback`, and the api sends it back to the `return_url` with the result (`docs/deployment.md` §6.5). |
+| **Instagram** | `PROMOTOR_INSTAGRAM_APP_ID`, `PROMOTOR_INSTAGRAM_APP_SECRET`, `PROMOTOR_OAUTH_REDIRECT_BASE_URL`, `PROMOTOR_OAUTH_RETURN_ORIGINS`, and the asset store settings (Instagram downloads the poster from its public URL) | `POST /v1/connections/instagram/oauth/start`, then the callback, as for X. The account must be a Business or Creator account. |
 
 Keys and tokens are stored encrypted (`PROMOTOR_CREDENTIALS_ENCRYPTION_KEYS`) and are never
 returned. The worker refreshes the tokens. `GET /v1/connections` shows the status of each
