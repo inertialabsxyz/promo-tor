@@ -209,7 +209,7 @@ columns hold `MultiFernet` ciphertext.
 | `api_keys` | organisation_id, key_hash, label, revoked_at | API auth; only the hash is stored |
 | `events` | organisation_id, host_event_ref (unique per org), payload (jsonb), status (`active`, `sold_out`, `cancelled`), facts_version (int) | D4 |
 | `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by, kill_switch_at | FR-1, FR-12 |
-| `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
+| `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`, `passed`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
 | `content_versions` | item_id, version_no, content (jsonb), content_hash, source (`generated`, `edited`, `regenerated`, `proposal`, `derived`), created_by | FR-2; immutable |
 | `blobs` | sha256 (unique), content_type, data (bytea) | poster images, stored by content hash |
 | `approvals` | item_id, version_id, content_hash, approved_by, approved_at, voided_at, void_reason | FR-3 |
@@ -321,10 +321,22 @@ paused ◀── pause / sold-out (approved or scheduled) ──resume──▶ 
 
 - `scheduled` means a valid approval **and** a slot. Approving an item that already has a slot
   moves it straight to `scheduled`.
-- If an item is approved after its slot has passed: an `on_approval` slot is set to now;
-  any other slot leaves the item `approved` until staff set a new one. Nothing is published
-  late because of a late approval. The same rule applies when a paused item is resumed after
-  its slot passed, and when an `eventDate` change moves a `default` slot into the past.
+- A slot **has passed** when it is not `on_approval` and is before now, or when its source is
+  `passed` (§10.1). An item with such a slot is not approved: the call is a `409 slot_passed`,
+  and the item stays as it was. Staff give it a new slot first, or approve it with
+  `publish_now`, which sets its slot to now (`override`). An `on_approval` slot is set to now.
+  Nothing is published late because of a late approval, and nothing is approved that then
+  waits for ever. The same rule applies when a paused item is resumed: a `409 slot_passed`
+  unless the resume carries `publish_now`.
+- An `eventDate` change can move a `default` slot of an `approved` or `scheduled` item into the
+  past. The slot becomes `passed` (§10.1) and the item stays `approved` with its approval; staff
+  give it a new slot or publish it now.
+- Each item in a response has `slot_passed`: true for an unpublished item that is not
+  `scheduled` and whose slot has passed. The host shows it as late without comparing times. A
+  `scheduled` item is left out: the pipeline publishes it inside the grace window or fails it
+  with `missed_slot` (§10.2). An item with no slot and no `passed` source (an email with no
+  time, a `mid` or `lastcall` item of an event with no date) has not missed a slot: it is
+  `approved` with `scheduled_at` null and waits for a time or a date.
 - A slot can be set on any unpublished item and takes effect once the item holds a valid
   approval. A slot in the past is a `400`. "Publish now" is a `409` unless the item is
   `approved` or `scheduled` — or `failed` with its approval still valid.
@@ -372,12 +384,12 @@ redirect to the host or a short page for people, never with JSON (§13, §19 ite
 | `GET /blobs/{sha256}` | the poster image with this hash, for review; only a poster of the organisation's own campaigns | A.1 |
 | `PUT /items/{id}/content` | edit: new version (FR-2) | A.1 |
 | `POST /campaigns/{id}/assets/{asset}/regenerate` | regenerate `social`, `email`, `landing` or `poster`; body `tweak_hint`, optional `item_ids` (FR-2) | A.1 |
-| `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version` (FR-3) | A.1 |
+| `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version`, optional `publish_now` (FR-3, §6) | A.1 |
 | `POST /events/{host_event_ref}/changes` | signed host webhook (FR-6, §8.1) | A.1 |
 | `GET /audit` | query the audit trail (FR-14) | A.1 |
 | `GET /healthz`, `GET /metrics` | liveness, Prometheus | A.1 |
 | `PUT /items/{id}/schedule` | set or override a slot; `publish_now` flag (FR-4) | A.2 |
-| `POST /items/{id}/pause`, `/resume`, `/cancel` | hold, release or cancel one item | A.2 |
+| `POST /items/{id}/pause`, `/resume`, `/cancel` | hold, release or cancel one item; `/resume` has an optional body `publish_now` (§6) | A.2 |
 | `POST /events/{host_event_ref}/cancel-pending`, `POST /organisation/cancel-pending` | kill switch (FR-12) | A.2 |
 | `GET /connections`, `DELETE /connections/{channel}` | list, disconnect (FR-7) | A.4 |
 | `PUT /connections/email` | connect Resend with an API key and from-address | A.4 |
@@ -475,8 +487,11 @@ Default slots are computed when the campaign is created, from `Settings`:
 | email | none; staff set a time or publish now | `none` |
 
 Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`, `mid` and
-`lastcall` get no slot. A staff override sets `slot_source = override` and survives an
-`eventDate` change.
+`lastcall` get no slot. A default slot that is before now when it is computed is not stored:
+the item gets no slot and `slot_source = passed` (for example, the `lastcall` item of a
+campaign made less than 48 hours before the event). An `eventDate` change recomputes `default`
+and `passed` slots, so a later date gives the item its default slot again. A staff override
+sets `slot_source = override` and survives an `eventDate` change.
 
 ### 10.2 Publishing (A.2)
 
@@ -1035,6 +1050,8 @@ These go beyond what the requirements state. Each is built as described unless c
 2. **X posts are text only.** The poster is used on Instagram and the landing page, not on X.
 3. **Email has no default slot.** Staff choose a time or publish now (§10.1).
 4. **A late approval never publishes late**, except for items whose slot is "on approval" (§6).
+   It is refused (`409 slot_passed`) unless it asks to publish now, so that no item is approved
+   and then waits for ever (inertialabsxyz/promo-tor#68).
 5. **The approve and accept calls must carry the content hash** the user saw (§5, §14.4). The
    approve call must also carry the event's facts version. Accepting a proposal needs no
    separate one: the proposal's own `facts_version` snapshot is checked for freshness.
