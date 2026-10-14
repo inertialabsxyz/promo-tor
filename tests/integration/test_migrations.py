@@ -93,3 +93,25 @@ def test_every_table_has_a_uuid_key_and_only_timezone_aware_timestamps() -> None
         for column in table.columns:
             if "DateTime" in type(column.type).__name__:
                 assert column.type.impl.timezone is True, f"{table.name}.{column.name}"  # type: ignore[attr-defined]
+
+
+def _slot_source_check(connection: Connection) -> str:
+    [check] = [
+        constraint["sqltext"]
+        for constraint in inspect(connection).get_check_constraints("campaign_items")
+        if constraint["name"] == "ck_campaign_items_slot_source"
+    ]
+    return str(check)
+
+
+def test_the_passed_slot_source_is_allowed_and_reverts_to_default(
+    empty_schema: Connection,
+) -> None:
+    # Issue 68: a default slot that had passed when it was computed is stored as `passed`.
+    config = _config(empty_schema)
+    command.upgrade(config, "0002")
+    assert "passed" not in _slot_source_check(empty_schema)
+    command.upgrade(config, "0003")
+    assert "'passed'" in _slot_source_check(empty_schema)
+    command.downgrade(config, "0002")
+    assert "passed" not in _slot_source_check(empty_schema)

@@ -334,6 +334,13 @@ The command prints these values **one time**. Store them immediately.
 - `python -m promotor.admin issue-key --org <organisation id>` makes one more API key.
 - `python -m promotor.admin set-webhook --org <organisation id> --host-webhook-url <URL>` makes
   new webhook secrets and sets the URL.
+- `python -m promotor.admin set-locale --org <organisation id> --locale es` sets the language of
+  the fixed text of the organisation's public pages: the date and the ticket link of a landing
+  page, and the "ended" and "cancelled" pages (architecture §12). The values are `en` (the
+  default) and `es`. `create-org` also takes `--locale`. A change applies to new landing content
+  only: for a page that is not published, regenerate the landing asset. The "ended" and
+  "cancelled" pages always use the language that the organisation has when they are made.
+  Efímera's organisations, for test and for production, use `es`.
 - The signature format is in architecture §8.
 
 Before you set the agent to on, run the agent evals and select the model from the results:

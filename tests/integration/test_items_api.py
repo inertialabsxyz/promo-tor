@@ -114,6 +114,7 @@ async def test_json_ld_keys_that_collide_once_normalised_are_a_400(
     json_ld = {"\u00e9": 1, "e\u0301": 2}
     content = {**landing["content"], "json_ld": json_ld}
     del content["poster_sha256"], content["template_version"], content["facts"]
+    del content["locale"]
     response = await _edit(client, org, landing, content)
     assert response.status_code == 400
     assert response.json()["error"] == "invalid_content"

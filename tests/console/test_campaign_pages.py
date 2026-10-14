@@ -308,7 +308,7 @@ def _landing_shown(**changes: Any) -> str:
     content = {
         "meta_title": "Jazz", "meta_description": "An evening", "template_version": "v1",
         "body_html": "<p>Come to the courtyard.</p>", "json_ld": {"@type": "Event"},
-        "poster_sha256": None, "facts": None,
+        "poster_sha256": None, "facts": None, "locale": None,
     }  # fmt: skip
     item = {"kind": "landing", "content_hash": "a" * 64, "published_url": None}
     content.update({name: changes.pop(name) for name in list(changes) if name in content})
@@ -339,6 +339,15 @@ def test_the_landing_preview_shows_the_facts_in_the_order_of_the_published_page(
     assert "with the facts of the event" in shown
     # A page of template version 1 has no facts, and the preview shows none.
     assert "landing-preview-facts" not in _landing_shown()
+
+
+def test_the_landing_preview_shows_the_language_of_the_page() -> None:
+    # The fixed text of the published page is in this language (architecture §12).
+    shown = _landing_shown(template_version="3", locale="es")
+    assert "<dt>Language of the page</dt><dd>Spanish (es)</dd>" in shown
+    assert "<dd>English (en)</dd>" in _landing_shown(template_version="3", locale="en")
+    # Content before template version 3 has no language: its page is English.
+    assert "Language of the page" not in _landing_shown()
 
 
 def test_a_landing_item_with_no_poster_shows_the_text_only() -> None:
@@ -876,6 +885,25 @@ async def test_a_failed_item_is_shown_with_its_failure_code(
     assert 'data-status="failed"' in card
     assert '<code class="failure-code">missed_slot</code>' in card
     assert fake_channel(rt).calls == []
+
+
+async def test_an_item_whose_slot_passed_is_shown_as_late(
+    console: httpx.AsyncClient,
+    client: httpx.AsyncClient,
+    org: Org,
+    clock: FakeClock,
+    event: dict[str, Any],
+) -> None:
+    # The event is a day away: the last-call slot passed before the campaign was made.
+    event["eventDate"] = (clock.now() + timedelta(days=1)).isoformat()
+    response = await client.post("/v1/campaigns", json={"event": event}, headers=org.headers)
+    assert response.status_code == 201, response.text
+    campaign = response.json()
+    path = _campaign_path(campaign)
+    page = await console.get(path)
+    late = '<p class="message failure slot-passed">The slot has passed.'
+    assert late in _card(page, find_item(campaign, "social", "x", "lastcall"))
+    assert "slot-passed" not in _card(page, find_item(campaign, "social", "x", "mid"))
 
 
 # --- Pause, resume, cancel and the kill switch ------------------------------------------------

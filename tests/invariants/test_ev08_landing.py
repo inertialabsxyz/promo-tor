@@ -10,7 +10,7 @@ from typing import Any
 import httpx
 import pytest
 from tests.fakes.asset_store import FakeAssetStore
-from tests.helpers import Org, approve, find_item, get_item
+from tests.helpers import Org, approve, find_item, get_item, set_locale
 from tests.hosting import (
     edit,
     hosted_assets,
@@ -228,6 +228,36 @@ async def test_the_page_shows_the_facts_and_the_ticket_link_that_were_approved(
     assert '<a href="https://host.test/tickets/evt-1001">Get tickets</a>' in page
     # No script, as the first template: the only script element is the JSON-LD data block.
     assert page.count("<script") == 1 and "default-src 'none'" in page
+
+
+async def test_the_page_of_a_spanish_organisation_has_the_approved_spanish_text(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    event: dict[str, Any],
+    store: FakeAssetStore,
+) -> None:
+    # The language is part of the approved content, so what is uploaded is what it renders to
+    # (FR-8, D2), with no fixed English text.
+    await set_locale(rt, org, "es")
+    response = await client.post(
+        "/v1/campaigns", json={"event": event, "email_list_id": "aud_123"}, headers=org.headers
+    )
+    assert response.status_code == 201, response.text
+    campaign = response.json()
+    published = await publish_landing(client, org, rt, campaign)
+    assert published["content"]["locale"] == "es"
+    page = store.objects[page_key(campaign)].data.decode("utf-8")
+    assert page.startswith('<!doctype html>\n<html lang="es">')
+    assert "martes, 1 de diciembre de 2026, 19:30" in page
+    assert '<a href="https://host.test/tickets/evt-1001">Comprar entradas</a>' in page
+    assert "Get tickets" not in page and "Tuesday" not in page
+    assert page.count("<script") == 1 and "default-src 'none'" in page
+
+
+async def test_a_language_with_no_text_is_a_violation() -> None:
+    assert await _codes(_content(template_version="3", locale="es")) == []
+    assert await _codes(_content(template_version="3", locale="fr")) == ["invalid_content"]
 
 
 @pytest.mark.parametrize(

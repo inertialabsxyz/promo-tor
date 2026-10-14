@@ -23,7 +23,15 @@ from promotor.audit import service as audit
 from promotor.auth import Actor
 from promotor.campaigns import lifecycle
 from promotor.channels import registry
-from promotor.db.models import Approval, Blob, Campaign, CampaignItem, ContentVersion, Event
+from promotor.db.models import (
+    Approval,
+    Blob,
+    Campaign,
+    CampaignItem,
+    ContentVersion,
+    Event,
+    Organisation,
+)
 from promotor.events import service as events
 from promotor.hosting.landing import FACT_FIELDS, TEMPLATE_VERSION, facts_of
 from promotor.promokit.client import (
@@ -36,6 +44,7 @@ from promotor.promokit.client import (
     SocialAsset,
 )
 from promotor.runtime import Runtime
+from promotor.scheduler import offsets
 from promotor.scheduler import service as scheduler
 from promotor.schemas.campaigns import (
     ApprovalResponse,
@@ -54,6 +63,7 @@ from promotor.schemas.enums import (
     EventStatus,
     ItemKind,
     ItemOrigin,
+    ItemStatus,
     Platform,
     SlotSource,
     Variant,
@@ -313,10 +323,11 @@ def email_content(asset: EmailAsset) -> dict[str, Any]:
 
 
 def landing_content(
-    asset: LandingAsset, poster_sha256: str | None, event: Mapping[str, Any]
+    asset: LandingAsset, poster_sha256: str | None, event: Mapping[str, Any], locale: str
 ) -> dict[str, Any]:
     """New landing content: promo-kit's text, with the fields that promo-tor sets (architecture
-    §5). `event` is the event payload that the page shows the facts of."""
+    §5). `event` is the event payload that the page shows the facts of; `locale` is the language
+    of the organisation."""
     return {
         "meta_title": asset.metaTitle,
         "meta_description": asset.metaDescription,
@@ -325,7 +336,13 @@ def landing_content(
         "poster_sha256": poster_sha256,
         "template_version": TEMPLATE_VERSION,
         "facts": facts_of(event),
+        "locale": locale,
     }
+
+
+async def organisation_locale(session: AsyncSession, organisation_id: uuid.UUID) -> str:
+    """The language of the organisation's public pages (architecture §12)."""
+    return (await session.get_one(Organisation, organisation_id)).locale
 
 
 async def poster_sha256(session: AsyncSession, campaign_id: uuid.UUID) -> str | None:
@@ -441,7 +458,12 @@ async def create_campaign(
             None,
             None,
             ok=kit.assets.landing.status == "ok",
-            content=landing_content(kit.assets.landing, sha256, event.payload),
+            content=landing_content(
+                kit.assets.landing,
+                sha256,
+                event.payload,
+                await organisation_locale(session, organisation_id),
+            ),
             error=kit.assets.landing.message,
             actor=actor,
         )
@@ -620,17 +642,22 @@ async def edit_content(
 async def _landing_set_fields(
     session: AsyncSession, item: CampaignItem, current: ContentVersion | None
 ) -> dict[str, Any]:
-    """`template_version` and `facts` of a landing edit. Set by promo-tor, never by the caller:
-    carried over from the current version, or as new content gets them (architecture §5, §12)."""
+    """`template_version`, `facts` and `locale` of a landing edit. Set by promo-tor, never by the
+    caller: carried over from the current version, or as new content gets them (architecture §5,
+    §12)."""
     if current is not None:
         return {
             name: current.content[name]
-            for name in ("template_version", "facts")
+            for name in ("template_version", "facts", "locale")
             if name in current.content
         }
     campaign = await session.get_one(Campaign, item.campaign_id)
     event = await session.get_one(Event, campaign.event_id)
-    return {"template_version": TEMPLATE_VERSION, "facts": facts_of(event.payload)}
+    return {
+        "template_version": TEMPLATE_VERSION,
+        "facts": facts_of(event.payload),
+        "locale": await organisation_locale(session, campaign.organisation_id),
+    }
 
 
 async def _audit_content_change(
@@ -795,8 +822,9 @@ async def _apply_regenerated(
         for item in targets:
             await new_version(item, email_content(result))
     else:
+        locale = await organisation_locale(session, campaign.organisation_id)
         for item in targets:
-            await new_version(item, landing_content(result, sha256_now, event.payload))
+            await new_version(item, landing_content(result, sha256_now, event.payload, locale))
     return changed
 
 
@@ -866,7 +894,7 @@ async def derive_for_changed_facts(
 
 
 async def item_responses(
-    session: AsyncSession, items: Sequence[CampaignItem]
+    session: AsyncSession, items: Sequence[CampaignItem], now: datetime
 ) -> list[ItemResponse]:
     """Items as the API returns them: with current content, its hash and the latest approval."""
     version_ids = [item.current_version_id for item in items if item.current_version_id]
@@ -916,6 +944,7 @@ async def item_responses(
                 depends_on=list(item.depends_on),
                 scheduled_at=item.scheduled_at,
                 slot_source=item.slot_source,
+                slot_passed=_slot_passed(item, now),
                 paused_from=item.paused_from,
                 published_ref=item.published_ref,
                 published_url=item.published_url,
@@ -933,9 +962,22 @@ async def item_responses(
     return responses
 
 
-async def item_response(session: AsyncSession, item: CampaignItem) -> ItemResponse:
+async def item_response(session: AsyncSession, item: CampaignItem, now: datetime) -> ItemResponse:
     await session.flush()
-    return (await item_responses(session, [item]))[0]
+    return (await item_responses(session, [item], now))[0]
+
+
+def _slot_passed(item: CampaignItem, now: datetime) -> bool:
+    """An item that waits for staff because its slot can no longer be used (architecture §6).
+
+    A `scheduled` item is left out: the pipeline publishes it inside the grace window, or fails
+    it with `missed_slot`.
+    """
+    return (
+        lifecycle.is_pending(item)
+        and lifecycle.status_of(item) != ItemStatus.SCHEDULED
+        and offsets.slot_has_passed(item.scheduled_at, item.slot_source, now)
+    )
 
 
 def _approval_response(approval: Approval, version: ContentVersion | None) -> ApprovalResponse:
@@ -967,8 +1009,10 @@ def campaign_summary(campaign: Campaign, event: Event) -> CampaignSummary:
     )
 
 
-async def campaign_response(session: AsyncSession, campaign: Campaign) -> CampaignResponse:
+async def campaign_response(
+    session: AsyncSession, campaign: Campaign, now: datetime
+) -> CampaignResponse:
     await session.flush()
     event = await session.get_one(Event, campaign.event_id)
-    items = await item_responses(session, await list_items(session, campaign.id))
+    items = await item_responses(session, await list_items(session, campaign.id), now)
     return CampaignResponse(**campaign_summary(campaign, event).model_dump(), items=items)

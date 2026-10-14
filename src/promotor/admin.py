@@ -1,8 +1,13 @@
-"""Admin CLI: create an organisation, issue an API key, set its webhooks (architecture §19.10).
+"""Admin CLI: create an organisation, issue an API key, set its webhooks and its language
+(architecture §19.10).
 
-    python -m promotor.admin create-org --name "Test centre" [--host-webhook-url URL]
+    python -m promotor.admin create-org --name "Test centre" [--host-webhook-url URL] [--locale es]
     python -m promotor.admin issue-key --org <organisation id> [--label LABEL]
     python -m promotor.admin set-webhook --org <organisation id> [--host-webhook-url URL]
+    python -m promotor.admin set-locale --org <organisation id> --locale es
+
+The locale is the language of the fixed text of the organisation's public pages: `en` (the
+default) or `es`. A change applies to new landing content only (architecture §12).
 
 A key or secret is printed once, when it is created. Only the key's hash and the secrets'
 ciphertext are stored, so neither can be shown again (NFR-3).
@@ -20,10 +25,16 @@ from promotor import auth
 from promotor.db.models import Organisation
 from promotor.db.session import session_scope
 from promotor.runtime import Runtime, build_runtime
+from promotor.schemas.enums import Locale
 
 
 async def create_organisation(
-    rt: Runtime, session: AsyncSession, *, name: str, host_webhook_url: str | None = None
+    rt: Runtime,
+    session: AsyncSession,
+    *,
+    name: str,
+    host_webhook_url: str | None = None,
+    locale: Locale = Locale.EN,
 ) -> tuple[Organisation, str, dict[str, str]]:
     """Create an organisation with its first API key.
 
@@ -31,7 +42,7 @@ async def create_organisation(
     only generated when credential encryption is configured.
     """
     now = rt.clock.now()
-    organisation = Organisation(id=uuid.uuid4(), name=name, created_at=now)
+    organisation = Organisation(id=uuid.uuid4(), name=name, locale=locale.value, created_at=now)
     session.add(organisation)
     await session.flush()
     api_key = await auth.issue_api_key(session, organisation.id, label="initial", now=now)
@@ -70,6 +81,7 @@ def _parser() -> argparse.ArgumentParser:
     create = commands.add_parser("create-org", help="create an organisation and its first API key")
     create.add_argument("--name", required=True)
     create.add_argument("--host-webhook-url")
+    create.add_argument("--locale", type=Locale, choices=list(Locale), default=Locale.EN)
 
     issue = commands.add_parser("issue-key", help="issue another API key for an organisation")
     issue.add_argument("--org", required=True, type=uuid.UUID)
@@ -78,6 +90,12 @@ def _parser() -> argparse.ArgumentParser:
     webhook = commands.add_parser("set-webhook", help="generate an organisation's webhook secrets")
     webhook.add_argument("--org", required=True, type=uuid.UUID)
     webhook.add_argument("--host-webhook-url")
+
+    language = commands.add_parser(
+        "set-locale", help="set the language of an organisation's public pages"
+    )
+    language.add_argument("--org", required=True, type=uuid.UUID)
+    language.add_argument("--locale", required=True, type=Locale, choices=list(Locale))
     return parser
 
 
@@ -87,7 +105,11 @@ async def _run(args: argparse.Namespace) -> int:
         async with session_scope(rt.sessionmaker) as session:
             if args.command == "create-org":
                 organisation, api_key, secrets = await create_organisation(
-                    rt, session, name=args.name, host_webhook_url=args.host_webhook_url
+                    rt,
+                    session,
+                    name=args.name,
+                    host_webhook_url=args.host_webhook_url,
+                    locale=args.locale,
                 )
                 print(f"organisation_id: {organisation.id}")
                 print(f"api_key: {api_key}")
@@ -105,6 +127,10 @@ async def _run(args: argparse.Namespace) -> int:
             if organisation_row is None:
                 print(f"error: no organisation {args.org}", file=sys.stderr)
                 return 1
+            if args.command == "set-locale":
+                organisation_row.locale = args.locale.value
+                print(f"locale: {organisation_row.locale}")
+                return 0
             if args.command == "issue-key":
                 api_key = await auth.issue_api_key(
                     session, organisation_row.id, label=args.label, now=rt.clock.now()

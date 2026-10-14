@@ -26,12 +26,42 @@ def default_slot(
     campaign_created_at: datetime,
     event_date: datetime | None,
     settings: Settings,
+    now: datetime,
 ) -> tuple[datetime | None, SlotSource]:
     """The default slot and its source for an item of this kind and variant.
 
     A `default` slot with no time is one that cannot be computed yet (the event has no
-    `eventDate`); it is filled in when the host supplies the date.
+    `eventDate`); it is filled in when the host supplies the date. A default slot before `now`
+    is not kept: the item gets no slot and the source `passed`, and staff give it a time.
     """
+    slot, source = _default_slot(
+        kind,
+        variant,
+        campaign_created_at=campaign_created_at,
+        event_date=event_date,
+        settings=settings,
+    )
+    if source == SlotSource.DEFAULT and slot is not None and slot < now:
+        return None, SlotSource.PASSED
+    return slot, source
+
+
+def slot_has_passed(scheduled_at: datetime | None, slot_source: str, now: datetime) -> bool:
+    """True if the item's slot can no longer be used: a default slot that had passed when it was
+    computed, or any slot before `now` that is not "on approval" (architecture §6)."""
+    if slot_source == SlotSource.PASSED:
+        return True
+    return slot_source != SlotSource.ON_APPROVAL and scheduled_at is not None and scheduled_at < now
+
+
+def _default_slot(
+    kind: str,
+    variant: str | None,
+    *,
+    campaign_created_at: datetime,
+    event_date: datetime | None,
+    settings: Settings,
+) -> tuple[datetime | None, SlotSource]:
     if kind == ItemKind.LANDING:
         return None, SlotSource.ON_APPROVAL
     if kind != ItemKind.SOCIAL:

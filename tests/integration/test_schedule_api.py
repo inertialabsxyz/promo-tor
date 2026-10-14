@@ -27,6 +27,20 @@ async def _has_valid_approval(rt: Runtime, item_id: str) -> bool:
         return await approvals.valid_approval(session, item) is not None
 
 
+async def _approve(
+    client: httpx.AsyncClient, org: Org, item: dict[str, Any], **extra: Any
+) -> httpx.Response:
+    return await client.post(
+        f"/v1/items/{item['id']}/approve",
+        json={
+            "content_hash": item["content_hash"],
+            "facts_version": item["facts_version"],
+            **extra,
+        },
+        headers=org.headers,
+    )
+
+
 async def _campaign(client: httpx.AsyncClient, org: Org, campaign_id: str) -> dict[str, Any]:
     response = await client.get(f"/v1/campaigns/{campaign_id}", headers=org.headers)
     assert response.status_code == 200, response.text
@@ -63,7 +77,8 @@ async def test_a_campaign_for_an_event_with_no_date_leaves_mid_and_last_call_uns
         item = find_item(response.json(), "social", "x", variant)
         assert (item["scheduled_at"], item["slot_source"]) == (None, "default")
         approved = await approve(client, org, item)
-        assert approved["status"] == "approved"
+        # No slot yet, and none has passed: the item waits for the date.
+        assert (approved["status"], approved["slot_passed"]) == ("approved", False)
 
 
 async def test_the_date_arriving_later_fills_in_the_default_slots(
@@ -109,25 +124,127 @@ async def test_approving_an_item_that_has_a_slot_moves_it_straight_to_scheduled(
 
 
 async def test_approving_an_item_with_no_slot_leaves_it_approved(
-    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
 ) -> None:
     approved = await approve(client, org, find_item(campaign, "email"))
     assert (approved["status"], approved["scheduled_at"]) == ("approved", None)
+    # The email waits for staff to give it a time; no slot has passed.
+    clock.advance(timedelta(days=40))
+    assert (await get_item(client, org, approved["id"]))["slot_passed"] is False
 
 
-async def test_an_item_approved_after_its_slot_passed_waits_for_a_new_slot(
+async def test_an_item_whose_slot_passed_is_not_approved(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
+) -> None:
+    mid = find_item(campaign, "social", "x", "mid")
+    assert mid["slot_passed"] is False
+    clock.advance(timedelta(days=40))
+    late = await get_item(client, org, mid["id"])
+    assert (late["status"], late["slot_passed"]) == ("draft", True)
+
+    # Nothing is published late because of a late approval, and nothing is approved that would
+    # never go out: the host is told why.
+    response = await _approve(client, org, late)
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "slot_passed",
+        "details": {
+            "item_id": mid["id"],
+            "scheduled_at": "2026-11-01T13:45:00+00:00",
+            "slot_source": "default",
+        },
+    }
+    after = await get_item(client, org, mid["id"])
+    assert (after["status"], after["approval"]) == ("draft", None)
+    assert await audit_actions(client, org, mid["id"]) == []
+
+    # A new slot first, then the approval.
+    slot = clock.now() + timedelta(hours=3)
+    rescheduled = await set_slot(client, org, mid["id"], slot)
+    assert (rescheduled["status"], rescheduled["slot_passed"]) == ("draft", False)
+    approved = await approve(client, org, rescheduled)
+    assert approved["status"] == "scheduled"
+    assert approved["scheduled_at"] == "2026-11-11T12:00:00Z"
+
+
+async def test_an_item_whose_slot_passed_can_be_approved_to_publish_now(
     client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
 ) -> None:
     mid = find_item(campaign, "social", "x", "mid")
     clock.advance(timedelta(days=40))
-    late = await approve(client, org, mid)
-    # Nothing is published late because of a late approval.
-    assert (late["status"], late["scheduled_at"]) == ("approved", MID_SLOT)
+    response = await _approve(client, org, mid, publish_now=True)
+    assert response.status_code == 200, response.text
+    now = response.json()
+    assert (now["status"], now["slot_passed"]) == ("scheduled", False)
+    assert (now["scheduled_at"], now["slot_source"]) == ("2026-11-11T09:00:00Z", "override")
+    assert await audit_actions(client, org, mid["id"]) == ["item.approved"]
 
-    slot = clock.now() + timedelta(hours=3)
-    rescheduled = await set_slot(client, org, mid["id"], slot)
-    assert rescheduled["status"] == "scheduled"
-    assert rescheduled["scheduled_at"] == "2026-11-11T12:00:00Z"
+
+async def test_a_failed_item_whose_slot_passed_is_not_approved_again(
+    client: httpx.AsyncClient, org: Org, rt: Runtime, campaign: dict[str, Any], clock: FakeClock
+) -> None:
+    from promotor.db.session import session_scope
+
+    mid = await approve(client, org, find_item(campaign, "social", "x", "mid"))
+    async with session_scope(rt.sessionmaker) as session:
+        row = await session.get_one(CampaignItem, uuid.UUID(mid["id"]))
+        await approvals.void_for_item(session, row.id, reason="test", now=clock.now())
+        row.status = "failed"
+        row.failure_code = "approval_invalid"
+    clock.advance(timedelta(days=40))
+    failed = await get_item(client, org, mid["id"])
+    assert (failed["status"], failed["slot_passed"]) == ("failed", True)
+    response = await _approve(client, org, failed)
+    assert (response.status_code, response.json()["error"]) == (409, "slot_passed")
+
+
+@pytest.mark.parametrize("hours_before", [47, 1])
+async def test_a_campaign_made_after_a_default_slot_gets_no_slot_for_it(
+    client: httpx.AsyncClient,
+    org: Org,
+    event: dict[str, Any],
+    clock: FakeClock,
+    hours_before: int,
+) -> None:
+    # The event is less than 48 hours away: the last-call slot has passed before the campaign
+    # exists. The item gets no slot, and says why.
+    event["eventDate"] = (clock.now() + timedelta(hours=hours_before)).isoformat()
+    response = await client.post("/v1/campaigns", json={"event": event}, headers=org.headers)
+    assert response.status_code == 201, response.text
+    lastcall = find_item(response.json(), "social", "x", "lastcall")
+    assert (lastcall["scheduled_at"], lastcall["slot_source"]) == (None, "passed")
+    assert lastcall["slot_passed"] is True
+    mid = find_item(response.json(), "social", "x", "mid")
+    assert (mid["slot_source"], mid["slot_passed"]) == ("default", False)
+
+    refused = await _approve(client, org, lastcall)
+    assert refused.status_code == 409
+    assert refused.json() == {
+        "error": "slot_passed",
+        "details": {"item_id": lastcall["id"], "scheduled_at": None, "slot_source": "passed"},
+    }
+    slotted = await set_slot(client, org, lastcall["id"], clock.now() + timedelta(minutes=30))
+    assert (slotted["slot_source"], slotted["slot_passed"]) == ("override", False)
+    assert (await approve(client, org, slotted))["status"] == "scheduled"
+
+
+async def test_a_passed_default_slot_comes_back_when_the_event_moves_later(
+    client: httpx.AsyncClient,
+    org: Org,
+    event: dict[str, Any],
+    clock: FakeClock,
+    signed_post: SignedPost,
+) -> None:
+    event["eventDate"] = "2026-10-03T19:30:00+01:00"
+    created = await client.post("/v1/campaigns", json={"event": event}, headers=org.headers)
+    lastcall = find_item(created.json(), "social", "x", "lastcall")
+    assert lastcall["slot_source"] == "passed"
+
+    later = {**event, "eventDate": "2026-12-01T19:30:00+01:00"}
+    await signed_post(CHANGES, {"delivery_id": "d-1", "type": "updated", "event": later})
+    after = await get_item(client, org, lastcall["id"])
+    assert (after["scheduled_at"], after["slot_source"]) == (LASTCALL_SLOT, "default")
+    assert after["slot_passed"] is False
 
 
 async def test_an_on_approval_item_approved_again_later_goes_out_at_the_new_approval(
@@ -228,13 +345,18 @@ async def test_an_item_that_does_not_depend_on_the_date_follows_its_recomputed_s
     assert (kept["status"], kept["scheduled_at"]) == ("scheduled", "2026-12-13T18:30:00Z")
 
     # The event is brought forward so far that the new last-call slot has already passed: the
-    # item is held as `approved` rather than sent late.
+    # item is held as `approved` rather than sent late, and the host is shown why.
     clock.advance(timedelta(days=1))
     sooner = {**event, "eventDate": "2026-10-04T19:30:00+01:00"}
     await signed_post(CHANGES, {"delivery_id": "d-2", "type": "updated", "event": sooner})
     held = await get_item(client, org, lastcall["id"])
-    assert (held["status"], held["scheduled_at"]) == ("approved", "2026-10-02T18:30:00Z")
+    assert (held["status"], held["scheduled_at"]) == ("approved", None)
+    assert (held["slot_source"], held["slot_passed"]) == ("passed", True)
     assert held["approval"]["valid"] is True
+
+    # Staff publish it now: it needs no new approval.
+    now = await publish_now(client, org, lastcall["id"])
+    assert (now["status"], now["slot_passed"]) == ("scheduled", False)
 
 
 async def test_publish_now_schedules_an_approved_item_for_now(
@@ -382,14 +504,56 @@ async def test_pause_holds_an_item_and_resume_returns_it_to_where_it_was(
     ]
 
 
-async def test_an_item_resumed_after_its_slot_passed_waits_for_a_new_slot(
+async def test_an_item_whose_slot_passed_while_paused_is_not_resumed(
     client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
 ) -> None:
     mid = await approve(client, org, find_item(campaign, "social", "x", "mid"))
     await post(client, org, f"/v1/items/{mid['id']}/pause")
     clock.advance(timedelta(days=40))
+    assert (await get_item(client, org, mid["id"]))["slot_passed"] is True
+    response = await post(client, org, f"/v1/items/{mid['id']}/resume")
+    assert response.status_code == 409
+    assert response.json() == {
+        "error": "slot_passed",
+        "details": {
+            "item_id": mid["id"],
+            "scheduled_at": "2026-11-01T13:45:00+00:00",
+            "slot_source": "default",
+        },
+    }
+    held = await get_item(client, org, mid["id"])
+    assert (held["status"], held["paused_from"]) == ("paused", "scheduled")
+
+    # A new slot first, then the resume.
+    await set_slot(client, org, mid["id"], clock.now() + timedelta(hours=3))
     resumed = (await post(client, org, f"/v1/items/{mid['id']}/resume")).json()
-    assert (resumed["status"], resumed["scheduled_at"]) == ("approved", MID_SLOT)
+    assert (resumed["status"], resumed["scheduled_at"]) == ("scheduled", "2026-11-11T12:00:00Z")
+
+
+async def test_an_item_whose_slot_passed_while_paused_can_be_resumed_to_publish_now(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any], clock: FakeClock
+) -> None:
+    mid = await approve(client, org, find_item(campaign, "social", "x", "mid"))
+    await post(client, org, f"/v1/items/{mid['id']}/pause")
+    clock.advance(timedelta(days=40))
+    response = await client.post(
+        f"/v1/items/{mid['id']}/resume", json={"publish_now": True}, headers=org.headers
+    )
+    assert response.status_code == 200, response.text
+    resumed = response.json()
+    assert (resumed["status"], resumed["slot_passed"]) == ("scheduled", False)
+    assert (resumed["scheduled_at"], resumed["slot_source"]) == ("2026-11-11T09:00:00Z", "override")
+
+
+async def test_a_malformed_resume_request_is_a_400(
+    client: httpx.AsyncClient, org: Org, campaign: dict[str, Any]
+) -> None:
+    mid = await approve(client, org, find_item(campaign, "social", "x", "mid"))
+    await post(client, org, f"/v1/items/{mid['id']}/pause")
+    response = await client.post(
+        f"/v1/items/{mid['id']}/resume", json={"publish_now": "later"}, headers=org.headers
+    )
+    assert (response.status_code, response.json()["error"]) == (400, "validation_error")
 
 
 async def test_a_slot_set_while_paused_takes_effect_on_resume(

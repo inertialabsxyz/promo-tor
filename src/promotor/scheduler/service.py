@@ -61,7 +61,9 @@ def _settle(rt: Runtime, item: CampaignItem, now: datetime) -> None:
 
 
 async def assign_default_slots(rt: Runtime, session: AsyncSession, campaign_id: uuid.UUID) -> None:
-    """Called by campaign creation: give each new item its default slot (§10.1)."""
+    """Called by campaign creation: give each new item its default slot (§10.1). A default slot
+    that has already passed is not kept: the item gets the source `passed` and no slot."""
+    now = rt.clock.now()
     campaign = await session.get_one(Campaign, campaign_id)
     event = await session.get_one(Event, campaign.event_id)
     event_date = offsets.event_date(event.payload)
@@ -77,13 +79,15 @@ async def assign_default_slots(rt: Runtime, session: AsyncSession, campaign_id: 
             campaign_created_at=campaign.created_at,
             event_date=event_date,
             settings=rt.settings,
+            now=now,
         )
         item.slot_source = source.value
     await session.flush()
 
 
 async def recompute_default_slots(rt: Runtime, session: AsyncSession, event_id: uuid.UUID) -> None:
-    """Called when `eventDate` changes: recompute `default` slots; overrides survive (§10.1)."""
+    """Called when `eventDate` changes: recompute `default` and `passed` slots; overrides
+    survive (§10.1). A recomputed slot that has passed becomes `passed`, with no slot."""
     now = rt.clock.now()
     event = await session.get_one(Event, event_id)
     event_date = offsets.event_date(event.payload)
@@ -92,31 +96,60 @@ async def recompute_default_slots(rt: Runtime, session: AsyncSession, event_id: 
         .join(Campaign, Campaign.id == CampaignItem.campaign_id)
         .where(
             Campaign.event_id == event_id,
-            CampaignItem.slot_source == SlotSource.DEFAULT.value,
+            CampaignItem.slot_source.in_([SlotSource.DEFAULT.value, SlotSource.PASSED.value]),
         )
         .with_for_update(of=CampaignItem)
     )
     for item, campaign in rows.all():
         if not lifecycle.is_pending(item):
             continue
-        item.scheduled_at, _ = offsets.default_slot(
+        item.scheduled_at, source = offsets.default_slot(
             item.kind,
             item.variant,
             campaign_created_at=campaign.created_at,
             event_date=event_date,
             settings=rt.settings,
+            now=now,
         )
+        item.slot_source = source.value
         if lifecycle.status_of(item) in lifecycle.PAUSABLE_STATUSES:
             _settle(rt, item, now)
     await session.flush()
 
 
-async def on_approved(rt: Runtime, session: AsyncSession, item_id: uuid.UUID) -> None:
+async def on_approved(
+    rt: Runtime, session: AsyncSession, item_id: uuid.UUID, *, publish_now: bool = False
+) -> None:
     """Called by approval: set an `on_approval` slot to now, and move an item that has a slot to
-    `scheduled` (architecture §6)."""
+    `scheduled` (architecture §6). With `publish_now`, the slot becomes now."""
     item = await session.get_one(CampaignItem, item_id)
-    _settle(rt, item, rt.clock.now())
+    now = rt.clock.now()
+    if publish_now:
+        _publish_now(item, now)
+    _settle(rt, item, now)
     await session.flush()
+
+
+def check_slot_not_passed(item: CampaignItem, now: datetime) -> None:
+    """A `409 slot_passed` if the item's slot can no longer be used (architecture §6).
+
+    Approving or resuming such an item would leave it `approved` with nothing to publish it:
+    staff give a new slot first, or ask for it to be published now.
+    """
+    if offsets.slot_has_passed(item.scheduled_at, item.slot_source, now):
+        raise Conflict(
+            "slot_passed",
+            {
+                "item_id": str(item.id),
+                "scheduled_at": item.scheduled_at.isoformat() if item.scheduled_at else None,
+                "slot_source": item.slot_source,
+            },
+        )
+
+
+def _publish_now(item: CampaignItem, now: datetime) -> None:
+    item.scheduled_at = now
+    item.slot_source = SlotSource.OVERRIDE.value
 
 
 async def set_slot(
@@ -193,18 +226,36 @@ async def pause_item(
 
 
 async def resume_item(
-    rt: Runtime, session: AsyncSession, organisation_id: uuid.UUID, item_id: uuid.UUID, actor: Actor
+    rt: Runtime,
+    session: AsyncSession,
+    organisation_id: uuid.UUID,
+    item_id: uuid.UUID,
+    actor: Actor,
+    *,
+    publish_now: bool = False,
 ) -> CampaignItem:
     """Release a paused item to the status it was paused from.
 
-    If its slot passed while it was held, it comes back `approved`, not `scheduled`, and waits
-    for a new slot — unless the slot is "on approval", which becomes now.
+    If its slot passed while it was held, the call is a `409 slot_passed` and the item stays
+    paused: staff give a new slot first, or resume it with `publish_now`. A slot "on approval"
+    becomes now.
     """
     item = await campaigns.get_item(session, organisation_id, item_id, for_update=True)
     now = rt.clock.now()
+    if lifecycle.status_of(item) == ItemStatus.PAUSED and not publish_now:
+        check_slot_not_passed(item, now)
     lifecycle.resume(item)
+    if publish_now:
+        _publish_now(item, now)
     _settle(rt, item, now)
-    await _audit_item(session, item, "item.resumed", actor, now, {"status": item.status})
+    await _audit_item(
+        session,
+        item,
+        "item.resumed",
+        actor,
+        now,
+        {"status": item.status, **({"publish_now": True} if publish_now else {})},
+    )
     await session.flush()
     return item
 

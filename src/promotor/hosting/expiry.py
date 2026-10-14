@@ -23,7 +23,7 @@ from promotor import hashing
 from promotor.audit import service as audit
 from promotor.auth import SYSTEM_ACTOR
 from promotor.config import Settings
-from promotor.db.models import Campaign, CampaignItem, Event, HostedAsset
+from promotor.db.models import Campaign, CampaignItem, Event, HostedAsset, Organisation
 from promotor.db.session import session_scope
 from promotor.hosting import landing
 from promotor.hosting.store import AssetStoreError
@@ -156,7 +156,9 @@ async def _replace(
         return
     cancelled = kind == HostedAssetKind.CANCELLED_PAGE
     render = landing.render_cancelled if cancelled else landing.render_ended
-    data = render(event.payload).encode("utf-8")
+    # The page is not approved: it has the language that the organisation has now (§12).
+    organisation = await session.get_one(Organisation, campaign.organisation_id)
+    data = render(event.payload, organisation.locale).encode("utf-8")
     await rt.asset_store.put(page.key, data, landing.HTML_CONTENT_TYPE)
     page.removed_at = now
     # An "ended" page stays. So does a "cancelled" page, unless expired pages are removed: then

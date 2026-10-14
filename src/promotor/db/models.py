@@ -45,6 +45,7 @@ from promotor.schemas.enums import (
     ItemKind,
     ItemOrigin,
     ItemStatus,
+    Locale,
     OutboxStatus,
     Platform,
     ProposalKind,
@@ -108,9 +109,12 @@ def _created_at() -> Mapped[datetime]:
 
 class Organisation(Base):
     __tablename__ = "organisations"
+    __table_args__ = (CheckConstraint(_in("locale", Locale), name="locale"),)
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     name: Mapped[str]
+    # The language of the fixed text of the public pages (architecture §12).
+    locale: Mapped[str] = mapped_column(default=Locale.EN.value, server_default=Locale.EN.value)
     host_webhook_url: Mapped[str | None]
     host_webhook_secret_enc: Mapped[str | None]
     inbound_webhook_secret_enc: Mapped[str | None]

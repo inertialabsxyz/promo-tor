@@ -26,7 +26,7 @@ async def create_campaign(
     campaign = await service.create_campaign(
         rt, session, principal.organisation_id, body, principal.actor
     )
-    return await service.campaign_response(session, campaign)
+    return await service.campaign_response(session, campaign, rt.clock.now())
 
 
 @router.get("/campaigns", response_model=CampaignListResponse)
@@ -43,10 +43,10 @@ async def list_campaigns(
 
 @router.get("/campaigns/{campaign_id}", response_model=CampaignResponse)
 async def get_campaign(
-    campaign_id: uuid.UUID, session: SessionDep, principal: PrincipalDep
+    campaign_id: uuid.UUID, rt: RuntimeDep, session: SessionDep, principal: PrincipalDep
 ) -> CampaignResponse:
     campaign = await service.get_campaign(session, principal.organisation_id, campaign_id)
-    return await service.campaign_response(session, campaign)
+    return await service.campaign_response(session, campaign, rt.clock.now())
 
 
 @router.post("/campaigns/{campaign_id}/assets/{asset}/regenerate", response_model=CampaignResponse)
@@ -72,4 +72,4 @@ async def regenerate_asset(
         item_ids=body.item_ids,
         actor=principal.actor,
     )
-    return await service.campaign_response(session, campaign)
+    return await service.campaign_response(session, campaign, rt.clock.now())

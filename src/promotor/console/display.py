@@ -82,6 +82,9 @@ ASSET_WORDS = {
     "poster": "poster",
 }
 CHANNEL_WORDS = {"email": "Email", "x": "X", "instagram": "Instagram"}
+
+# The language of the fixed text of a landing page (architecture §12).
+LANGUAGE_WORDS = {"en": "English", "es": "Spanish"}
 # What a failure code of the api means, for a person. The code stays on the page.
 FAILURE_WORDS = {
     "missed_slot": "The planned time passed before the item was sent.",
@@ -223,6 +226,12 @@ def connection_result(channel: str | None, code: str | None) -> ConnectionResult
 def suggestion_words(kind: Any) -> str:
     plain = _plain(kind)
     return SUGGESTION_WORDS.get(plain, _readable(plain))
+
+
+def language_words(locale: Any) -> str:
+    """The `locale` of landing content as a word: `es` gives `Spanish (es)`."""
+    plain = _plain(locale)
+    return f"{LANGUAGE_WORDS[plain]} ({plain})" if plain in LANGUAGE_WORDS else plain
 
 
 def field_words(name: str) -> str:

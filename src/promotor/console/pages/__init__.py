@@ -54,6 +54,7 @@ environment.globals.update(
     suggestion_words=display.suggestion_words,
     failure_words=display.failure_words,
     field_words=display.field_words,
+    language_words=display.language_words,
     people_date=display.people_date,
     machine_date=display.machine_date,
     permitted_actions=actions.permitted,

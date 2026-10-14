@@ -146,7 +146,9 @@ class ApiClient:
     async def approve(self, item_id: Id, body: ApproveRequest) -> ItemResponse:
         """Approve an item. The body is what the page showed; this method changes nothing in it."""
         path = f"/items/{_segment(item_id)}/approve"
-        return _parse(ItemResponse, await self._call("POST", path, body=_encode(body)))
+        # Only what the page set: the console does not offer `publish_now` on an approval.
+        body_bytes = _encode(body, exclude_unset=True)
+        return _parse(ItemResponse, await self._call("POST", path, body=body_bytes))
 
     async def set_schedule(self, item_id: Id, body: ScheduleRequest) -> ItemResponse:
         """Set a slot or, with `publish_now`, publish now."""
@@ -265,8 +267,9 @@ def _segment(value: Id) -> str:
     return quote(str(value), safe="")
 
 
-def _encode(body: BaseModel) -> bytes:
-    return json.dumps(body.model_dump(mode="json", exclude_none=True)).encode("utf-8")
+def _encode(body: BaseModel, *, exclude_unset: bool = False) -> bytes:
+    fields = body.model_dump(mode="json", exclude_none=True, exclude_unset=exclude_unset)
+    return json.dumps(fields).encode("utf-8")
 
 
 def _parse(model: type[_Model], response: httpx.Response) -> _Model:

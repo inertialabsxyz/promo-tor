@@ -86,7 +86,7 @@ src/promotor/
   hashing.py                canonical JSON + content_hash (§5)              A.1  frozen
   observability.py          logging setup, secret redaction, metrics (§16)  A.1
   auth.py                   API-key auth, webhook signing/verification      A.1
-  admin.py                  CLI: create organisation, issue API key         A.1
+  admin.py                  CLI: organisations, API keys, language          A.1
   worker.py                 tick loop over PERIODIC_TASKS (§10.4)           A.1  frozen
   schemas/                  Pydantic request/response models (§7)           A.1  frozen
   db/models.py, session.py  SQLAlchemy models (§4)                          A.1  frozen
@@ -205,11 +205,11 @@ columns hold `MultiFernet` ciphertext.
 
 | Table | Key columns | Purpose |
 |---|---|---|
-| `organisations` | name, host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3 |
+| `organisations` | name, locale (`en`, `es`), host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3, FR-8 |
 | `api_keys` | organisation_id, key_hash, label, revoked_at | API auth; only the hash is stored |
 | `events` | organisation_id, host_event_ref (unique per org), payload (jsonb), status (`active`, `sold_out`, `cancelled`), facts_version (int) | D4 |
 | `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by, kill_switch_at | FR-1, FR-12 |
-| `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
+| `campaign_items` | campaign_id, kind (`social`, `email`, `landing`, `poster`), platform (`x`, `instagram`, null), variant (`announce`, `mid`, `lastcall`, `extra`, null), status (§6), asset_status (`ok`, `error`), asset_error, current_version_id, depends_on (text[]), scheduled_at, slot_source (`default`, `override`, `on_approval`, `none`, `passed`), paused_from, published_ref, published_url, published_at, failure_code, failure_detail, origin (`kit`, `proposal`), replaces_item_id | one row per publishable item, plus one `poster` asset row |
 | `content_versions` | item_id, version_no, content (jsonb), content_hash, source (`generated`, `edited`, `regenerated`, `proposal`, `derived`), created_by | FR-2; immutable |
 | `blobs` | sha256 (unique), content_type, data (bytea) | poster images, stored by content hash |
 | `approvals` | item_id, version_id, content_hash, approved_by, approved_at, voided_at, void_reason | FR-3 |
@@ -246,7 +246,7 @@ No table has a column for a recipient's name, address or any other personal data
 | social, X | `text` |
 | social, Instagram | `text`, `poster_sha256` |
 | email | `subject`, `body_html` |
-| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version`, `facts` (template version 2 and later) |
+| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version`, `facts` (template version 2 and later), `locale` (template version 3 and later) |
 | poster (asset, not publishable) | `sha256`, `content_type`, `template_id` |
 
 - **Hash.** `content_hash = sha256(canonical_json(content))`, where canonical JSON is UTF-8,
@@ -264,6 +264,14 @@ No table has a column for a recipient's name, address or any other personal data
   version on an edit or a proposal. When one of the four changes, each unpublished landing
   item gets a `derived` version with the new `facts` (§8.1). Content of template version 1
   has no `facts` key, so its hash is the same as before.
+- **Landing language.** The fixed text of the page — the date, the label of the ticket link and
+  the `lang` of the page — is in the language of the organisation (`organisations.locale`, §12).
+  promo-tor copies it into the content as `locale`, so the hash covers it: the same content and
+  the same `locale` give the same bytes. promo-tor sets `locale`, never the caller: from the
+  organisation when the content comes from promo-kit, carried over from the current version on
+  an edit, a proposal or a `derived` version. Thus a change of the organisation's language
+  applies to new content only, and it is not a tracked fact. Content of template versions 1
+  and 2 has no `locale` key, so its hash is the same as before.
 - **Approval.** The approve call must carry the `content_hash` and the `facts_version` the
   approver saw; every item response gives both. It is rejected with `409` if that is not the
   item's current hash, or not the event's current facts version — so a screen that predates a
@@ -322,10 +330,22 @@ paused ◀── pause / sold-out (approved or scheduled) ──resume──▶ 
 
 - `scheduled` means a valid approval **and** a slot. Approving an item that already has a slot
   moves it straight to `scheduled`.
-- If an item is approved after its slot has passed: an `on_approval` slot is set to now;
-  any other slot leaves the item `approved` until staff set a new one. Nothing is published
-  late because of a late approval. The same rule applies when a paused item is resumed after
-  its slot passed, and when an `eventDate` change moves a `default` slot into the past.
+- A slot **has passed** when it is not `on_approval` and is before now, or when its source is
+  `passed` (§10.1). An item with such a slot is not approved: the call is a `409 slot_passed`,
+  and the item stays as it was. Staff give it a new slot first, or approve it with
+  `publish_now`, which sets its slot to now (`override`). An `on_approval` slot is set to now.
+  Nothing is published late because of a late approval, and nothing is approved that then
+  waits for ever. The same rule applies when a paused item is resumed: a `409 slot_passed`
+  unless the resume carries `publish_now`.
+- An `eventDate` change can move a `default` slot of an `approved` or `scheduled` item into the
+  past. The slot becomes `passed` (§10.1) and the item stays `approved` with its approval; staff
+  give it a new slot or publish it now.
+- Each item in a response has `slot_passed`: true for an unpublished item that is not
+  `scheduled` and whose slot has passed. The host shows it as late without comparing times. A
+  `scheduled` item is left out: the pipeline publishes it inside the grace window or fails it
+  with `missed_slot` (§10.2). An item with no slot and no `passed` source (an email with no
+  time, a `mid` or `lastcall` item of an event with no date) has not missed a slot: it is
+  `approved` with `scheduled_at` null and waits for a time or a date.
 - A slot can be set on any unpublished item and takes effect once the item holds a valid
   approval. A slot in the past is a `400`. "Publish now" is a `409` unless the item is
   `approved` or `scheduled` — or `failed` with its approval still valid.
@@ -373,12 +393,12 @@ redirect to the host or a short page for people, never with JSON (§13, §19 ite
 | `GET /blobs/{sha256}` | the poster image with this hash, for review; only a poster of the organisation's own campaigns | A.1 |
 | `PUT /items/{id}/content` | edit: new version (FR-2) | A.1 |
 | `POST /campaigns/{id}/assets/{asset}/regenerate` | regenerate `social`, `email`, `landing` or `poster`; body `tweak_hint`, optional `item_ids` (FR-2) | A.1 |
-| `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version` (FR-3) | A.1 |
+| `POST /items/{id}/approve` | approve; body `content_hash`, `facts_version`, optional `publish_now` (FR-3, §6) | A.1 |
 | `POST /events/{host_event_ref}/changes` | signed host webhook (FR-6, §8.1) | A.1 |
 | `GET /audit` | query the audit trail (FR-14) | A.1 |
 | `GET /healthz`, `GET /metrics` | liveness, Prometheus | A.1 |
 | `PUT /items/{id}/schedule` | set or override a slot; `publish_now` flag (FR-4) | A.2 |
-| `POST /items/{id}/pause`, `/resume`, `/cancel` | hold, release or cancel one item | A.2 |
+| `POST /items/{id}/pause`, `/resume`, `/cancel` | hold, release or cancel one item; `/resume` has an optional body `publish_now` (§6) | A.2 |
 | `POST /events/{host_event_ref}/cancel-pending`, `POST /organisation/cancel-pending` | kill switch (FR-12) | A.2 |
 | `GET /connections`, `DELETE /connections/{channel}` | list, disconnect (FR-7) | A.4 |
 | `PUT /connections/email` | connect Resend with an API key and from-address | A.4 |
@@ -478,8 +498,11 @@ Default slots are computed when the campaign is created, from `Settings`:
 | email | none; staff set a time or publish now | `none` |
 
 Offsets are applied in UTC to the offset-aware `eventDate`. With no `eventDate`, `mid` and
-`lastcall` get no slot. A staff override sets `slot_source = override` and survives an
-`eventDate` change.
+`lastcall` get no slot. A default slot that is before now when it is computed is not stored:
+the item gets no slot and `slot_source = passed` (for example, the `lastcall` item of a
+campaign made less than 48 hours before the event). An `eventDate` change recomputes `default`
+and `passed` slots, so a later date gives the item its default slot again. A staff override
+sets `slot_source = override` and survives an `eventDate` change.
 
 ### 10.2 Publishing (A.2)
 
@@ -624,8 +647,21 @@ class ChannelAdapter(Protocol):
     carries, with English names from a table in `hosting/landing.py`, not from the locale of
     the process. The label of the link is `Get tickets`. The venue and the price are the
     host's text, unchanged.
+  - **Version 3** (FR-8; inertialabsxyz/promo-tor#58) has the layout of version 2, in the
+    language of the content's `locale` (§5). The `html` element has `lang`. The fixed text comes
+    from a table in `hosting/landing.py`, not from the locale of the process:
+
+    | `locale` | Date | Ticket link | "Cancelled" page | "Ended" page |
+    |---|---|---|---|---|
+    | `en` | `Saturday 1 August 2026, 20:00` | `Get tickets` | `This event has been cancelled.` | `This event has ended.` |
+    | `es` | `sábado, 1 de agosto de 2026, 20:00` | `Comprar entradas` | `Este evento se ha cancelado.` | `Este evento ha terminado.` |
+
   - The "ended" and "cancelled" pages have a title and one sentence, with no poster and no
-    facts. They keep their version 1 templates.
+    facts. They are not approved, so they are made when they replace a page: with their
+    version 2 templates, in the language that the organisation has at that time, and with
+    `lang` on the `html` element.
+- **Language of the organisation.** `organisations.locale` is `en` (the default) or `es`. The
+  admin command sets it (`create-org --locale`, `set-locale`; §19 item 10).
 - **Sanitising.** `body_html` is sanitised with `nh3` against an allow-list of
   tags, attributes and URL schemes fixed in `hosting/landing.py`; the JSON-LD is written with
   sorted keys and with `<`, `>` and `&` escaped, so it cannot end its `<script>` element. The
@@ -1061,6 +1097,8 @@ These go beyond what the requirements state. Each is built as described unless c
 2. **X posts are text only.** The poster is used on Instagram and the landing page, not on X.
 3. **Email has no default slot.** Staff choose a time or publish now (§10.1).
 4. **A late approval never publishes late**, except for items whose slot is "on approval" (§6).
+   It is refused (`409 slot_passed`) unless it asks to publish now, so that no item is approved
+   and then waits for ever (inertialabsxyz/promo-tor#68).
 5. **The approve and accept calls must carry the content hash** the user saw (§5, §14.4). The
    approve call must also carry the event's facts version. Accepting a proposal needs no
    separate one: the proposal's own `facts_version` snapshot is checked for freshness.
@@ -1076,7 +1114,7 @@ These go beyond what the requirements state. Each is built as described unless c
    in §15; item 10 is the sales payload in §14.1; item 11 is the host webhook in §8.2.
 10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
     self-service onboarding is Phase B. The same CLI generates an organisation's two webhook
-    signing secrets and sets its webhook URL.
+    signing secrets, sets its webhook URL and sets its language (§12).
 11. **The kill switch also expires open proposals** for the affected campaigns, including
     proposals for a new post that has no item yet (§14.4). FR-17 says proposals expire when
     "its items are cancelled"; this is the reading used.
@@ -1277,7 +1315,8 @@ These go beyond what the requirements state. Each is built as described unless c
     inertialabsxyz/promo-tor#43). promo-tor copies the date, the venue, the price and the
     ticket address into the landing content (§5), and template version 2 puts them on the first
     screen. The date format and the `Get tickets` label are fixed English text of the template.
-    Another language is a new template version.
+    Another language is a new template version: version 3 writes this text in the language of
+    the organisation (§19 item 71).
 64. **The heading stays in `body_html`** (§12). promo-kit writes the title as the first heading
     of the body, and the poster shows it too. The page keeps the text heading: a screen reader,
     a search engine and a visitor whose image does not load need it. Thus the facts list is
@@ -1287,9 +1326,10 @@ These go beyond what the requirements state. Each is built as described unless c
     `offers.url` of the JSON-LD — is an issue in its own repository.
 66. **Content of template version 1 stays on version 1 until it is regenerated** (§12). An
     unpublished page of an older campaign keeps its look through edits and proposals. Staff
-    get version 2 for it with a regeneration of the landing asset.
+    get the newest version for it with a regeneration of the landing asset.
 67. **The "ended" and "cancelled" pages keep their first look** (§12). They have no poster and
-    no facts, so the new layout gives them nothing.
+    no facts, so the new layout gives them nothing. Their version 2 templates change only the
+    language (§19 item 71).
 68. **promo-tor writes the unsubscribe link** (§5; decided in inertialabsxyz/promo-tor#50,
     option (b)). promo-kit's email template has the placeholder as text, so promo-tor adds the
     link and its text, which staff do not see at approval. This is the one text that a mapping
@@ -1387,7 +1427,9 @@ console has every function that a full campaign needs, and plain pages are suffi
   from its own poster route, then the `facts` of the content when it has them, then
   `body_html` in a frame that runs no script, then the ticket address, in the order of the
   published page (§12). The facts are shown as the content holds them, not in the format of
-  the template; only the date is shown as a date for people (§20.7). It does not render the
+  the template; only the date is shown as a date for people (§20.7). Content of template version
+  3 and later also shows its language (`Spanish (es)`): the fixed text of the published page is
+  in that language (§12). It does not render the
   page template, and the api has no preview call (EV-15). The page says that it is a preview of the structure, and, after the item is
   published, it has a link to the published page.
 - **Accepting a proposal.** The same rule applies: the accept form carries the

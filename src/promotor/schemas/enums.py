@@ -69,6 +69,8 @@ class SlotSource(StrEnum):
     OVERRIDE = "override"
     ON_APPROVAL = "on_approval"
     NONE = "none"
+    # The default slot had already passed when it was computed: staff give a time.
+    PASSED = "passed"
 
 
 class ItemOrigin(StrEnum):
@@ -213,6 +215,13 @@ class PublishOutcome(StrEnum):
 class LandingExpiryAction(StrEnum):
     REPLACE = "replace"
     REMOVE = "remove"
+
+
+class Locale(StrEnum):
+    """The language of the fixed text of an organisation's public pages (architecture §12)."""
+
+    EN = "en"
+    ES = "es"
 
 
 # The event facts whose change voids dependent approvals (architecture §5, D4).
