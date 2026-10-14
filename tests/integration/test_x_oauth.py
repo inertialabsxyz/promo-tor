@@ -31,7 +31,7 @@ from tests.xposting import (
     x_transport,
 )
 
-from promotor import observability
+from promotor import observability, worker
 from promotor.channels.base import PermanentError, TransientError
 from promotor.config import Settings
 from promotor.connections import crypto, oauth, service
@@ -739,6 +739,42 @@ async def test_a_refresh_stores_the_new_tokens_when_its_caller_is_cancelled(
     assert credentials["refresh_token"] == x.issued_tokens[-1]
     connection = await x_connection(rt, org)
     assert connection is not None and connection.status == "connected"
+
+
+async def test_a_shutdown_waits_for_a_refresh_whose_caller_was_cancelled(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    x: FakeX,
+    clock: FakeClock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A time limit cancels the caller of a refresh, then the worker stops. The shutdown waits
+    for the refresh, so the database is not closed before the new tokens are stored (#63)."""
+    await connect_x(client, org, x)
+    clock.advance(timedelta(hours=2))
+    send = oauth._send
+    sent, answer = asyncio.Event(), asyncio.Event()
+
+    async def held_send(rt: Runtime, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        response = await send(rt, method, url, **kwargs)
+        sent.set()
+        await answer.wait()
+        return response
+
+    monkeypatch.setattr(oauth, "_send", held_send)
+    caller = asyncio.create_task(oauth.fresh_credentials(rt, org.id, OAuthChannel.X))
+    await sent.wait()
+    caller.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await caller
+    asyncio.get_running_loop().call_later(0.05, answer.set)
+
+    await asyncio.wait_for(worker.wait_for_background(), timeout=5)
+
+    assert not oauth._refreshes
+    credentials = await _credentials(rt, org)
+    assert credentials["refresh_token"] == x.issued_tokens[-1]
 
 
 async def test_one_connection_failing_does_not_stop_the_others_being_refreshed(

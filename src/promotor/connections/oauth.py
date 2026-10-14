@@ -819,6 +819,10 @@ def refresh_retry_seconds(failures: int) -> int:
     )
 
 
+# The refreshes that are running (see `_refresh`).
+_refreshes: set[asyncio.Future[Any]] = set()
+
+
 async def _refresh(
     rt: Runtime,
     organisation_id: uuid.UUID,
@@ -839,10 +843,27 @@ async def _refresh(
             rejected_token=rejected_token,
         )
     )
+    # The event loop keeps only a weak reference to a task: this set keeps a refresh whose
+    # caller was cancelled until it ends, and lets a shutdown wait for it (`wait_for_refreshes`).
+    _refreshes.add(task)
+    task.add_done_callback(_refresh_done)
+    return await asyncio.shield(task)
+
+
+def _refresh_done(task: asyncio.Future[Any]) -> None:
+    _refreshes.discard(task)
     # A caller that was cancelled does not read the result: this reads it, so that asyncio does
     # not report it as an error that nobody saw.
-    task.add_done_callback(lambda done: done.cancelled() or done.exception())
-    return await asyncio.shield(task)
+    if not task.cancelled():
+        task.exception()
+
+
+async def wait_for_refreshes() -> None:
+    """Wait for the refreshes that are still running, also those whose caller was cancelled, so
+    that a shutdown does not close the database or the HTTP client under them."""
+    pending = [task for task in _refreshes if not task.done()]
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
 
 
 async def _refresh_locked(

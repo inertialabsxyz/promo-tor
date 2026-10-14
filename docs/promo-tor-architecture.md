@@ -752,7 +752,8 @@ class ChannelAdapter(Protocol):
   holds it, because a refresh token works once: two refreshes at the same time, in one process
   or in two, ask the platform once. A refresh is not stopped by the cancellation of its caller
   (a shutdown, a time limit): once the platform has answered, its new tokens are the only ones
-  that work, so they are stored. A refresh whose answer is lost (a read timeout after X has
+  that work, so they are stored. The api and the worker wait for such a refresh before they
+  stop. A refresh whose answer is lost (a read timeout after X has
   issued new tokens) cannot be repaired: the next refresh is refused, and staff connect again.
 - An adapter about to call the platform also refreshes a token that is at its end
   (`oauth.fresh_credentials`), so a worker that was down for longer than a token lasts does not
