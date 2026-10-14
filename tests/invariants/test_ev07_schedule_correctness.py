@@ -144,6 +144,54 @@ async def test_each_item_goes_out_at_its_own_slot_and_not_before(
     ]
 
 
+# --- A slot that has passed (architecture §6; inertialabsxyz/promo-tor#68) ------------------
+
+
+async def _approve(
+    client: httpx.AsyncClient, org: Org, item: dict[str, Any], **extra: Any
+) -> httpx.Response:
+    return await client.post(
+        f"/v1/items/{item['id']}/approve",
+        json={
+            "content_hash": item["content_hash"],
+            "facts_version": item["facts_version"],
+            **extra,
+        },
+        headers=org.headers,
+    )
+
+
+async def test_no_item_is_approved_into_a_slot_that_has_passed(
+    client: httpx.AsyncClient,
+    org: Org,
+    rt: Runtime,
+    event: dict[str, Any],
+    clock: FakeClock,
+) -> None:
+    # Made a day before the event: the last-call slot passed before the campaign existed. The
+    # mid slot is later approved after it passed. Neither is approved, so neither waits forever.
+    campaign = await _create(
+        client, org, {**event, "eventDate": (clock.now() + timedelta(days=1)).isoformat()}
+    )
+    lastcall = find_item(campaign, "social", "x", "lastcall")
+    mid = find_item(campaign, "social", "x", "mid")
+    clock.advance(timedelta(hours=13))
+    for item in (lastcall, mid):
+        refused = await _approve(client, org, item)
+        assert (refused.status_code, refused.json()["error"]) == (409, "slot_passed")
+        assert (await get_item(client, org, item["id"]))["slot_passed"] is True
+    await tick(rt)
+    assert _sent(rt) == []
+
+    # Approved to publish now, the item goes out at once and is not late.
+    approved = await _approve(client, org, mid, publish_now=True)
+    assert approved.status_code == 200, approved.text
+    await tick(rt)
+    assert _sent(rt) == [mid["id"]]
+    published = await get_item(client, org, mid["id"])
+    assert datetime.fromisoformat(published["published_at"]) == clock.now()
+
+
 # --- The grace window (NFR-2) ---------------------------------------------------------------
 
 

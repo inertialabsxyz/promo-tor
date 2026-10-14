@@ -878,6 +878,25 @@ async def test_a_failed_item_is_shown_with_its_failure_code(
     assert fake_channel(rt).calls == []
 
 
+async def test_an_item_whose_slot_passed_is_shown_as_late(
+    console: httpx.AsyncClient,
+    client: httpx.AsyncClient,
+    org: Org,
+    clock: FakeClock,
+    event: dict[str, Any],
+) -> None:
+    # The event is a day away: the last-call slot passed before the campaign was made.
+    event["eventDate"] = (clock.now() + timedelta(days=1)).isoformat()
+    response = await client.post("/v1/campaigns", json={"event": event}, headers=org.headers)
+    assert response.status_code == 201, response.text
+    campaign = response.json()
+    path = _campaign_path(campaign)
+    page = await console.get(path)
+    late = '<p class="message failure slot-passed">The slot has passed.'
+    assert late in _card(page, find_item(campaign, "social", "x", "lastcall"))
+    assert "slot-passed" not in _card(page, find_item(campaign, "social", "x", "mid"))
+
+
 # --- Pause, resume, cancel and the kill switch ------------------------------------------------
 
 

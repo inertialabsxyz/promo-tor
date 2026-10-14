@@ -117,9 +117,11 @@ async def test_a_paused_item_is_not_sent_until_it_is_resumed(
     await _tick_through_the_slot(rt, clock)
     assert fake_channel(rt).calls == []
 
-    # Resumed after its slot passed, it still waits for staff to give it a new one.
-    resumed = (await post(client, org, f"/v1/items/{email['id']}/resume")).json()
-    assert resumed["status"] == "approved"
+    # Its slot passed while it was held: it is not resumed, and waits for staff to give it a
+    # new slot or to publish it now.
+    refused = await post(client, org, f"/v1/items/{email['id']}/resume")
+    assert (refused.status_code, refused.json()["error"]) == (409, "slot_passed")
+    assert (await get_item(client, org, email["id"]))["status"] == "paused"
     await tick(rt)
     assert fake_channel(rt).calls == []
 

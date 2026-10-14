@@ -66,6 +66,8 @@ class ApproveRequest(RequestModel):
 
     content_hash: ContentHash
     facts_version: int = Field(ge=1)
+    # Publish the item as soon as it is approved, whatever its slot (architecture §6).
+    publish_now: bool = False
 
 
 class ApprovalResponse(ResponseModel):
@@ -113,6 +115,9 @@ class ItemResponse(ResponseModel):
     depends_on: list[str]
     scheduled_at: datetime | None
     slot_source: SlotSource
+    # True if the item waits for a decision because its slot can no longer be used: approving
+    # or resuming it is a `409 slot_passed` until staff give a new slot or publish it now.
+    slot_passed: bool
     paused_from: ItemStatus | None
     published_ref: str | None
     published_url: str | None

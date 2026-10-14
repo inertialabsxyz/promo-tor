@@ -21,6 +21,13 @@ class ScheduleRequest(RequestModel):
         return self
 
 
+class ResumeRequest(RequestModel):
+    """Body of `POST /items/{id}/resume`, which is optional: publish the item now, whatever its
+    slot (architecture §6)."""
+
+    publish_now: bool = False
+
+
 class CancelPendingResponse(ResponseModel):
     """Result of a kill switch call: what was cancelled."""
 

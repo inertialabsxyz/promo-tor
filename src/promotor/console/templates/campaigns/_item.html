@@ -110,6 +110,9 @@
   {% if item.asset_status == "error" %}
   <p class="message asset-error">This draft was not made: {{ item.asset_error or "no detail" }} Make it again in the event details.</p>
   {% endif %}
+  {% if item.slot_passed %}
+  <p class="message failure slot-passed">The slot has passed. Give a new slot, or publish it now.</p>
+  {% endif %}
   {% if item.failure_code %}
   <p class="message failure">{{ failure_words(item.failure_code) }} <code class="failure-code">{{ item.failure_code }}</code>{% if item.failure_detail %} — {{ item.failure_detail }}{% endif %}</p>
   {% endif %}

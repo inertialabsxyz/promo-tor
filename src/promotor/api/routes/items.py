@@ -20,10 +20,10 @@ router = APIRouter(tags=["items"])
 
 @router.get("/items/{item_id}", response_model=ItemResponse)
 async def get_item(
-    item_id: uuid.UUID, session: SessionDep, principal: PrincipalDep
+    item_id: uuid.UUID, rt: RuntimeDep, session: SessionDep, principal: PrincipalDep
 ) -> ItemResponse:
     item = await service.get_item(session, principal.organisation_id, item_id)
-    return await service.item_response(session, item)
+    return await service.item_response(session, item, rt.clock.now())
 
 
 @router.get("/items/{item_id}/versions", response_model=VersionListResponse)
@@ -49,7 +49,7 @@ async def edit_content(
     """Edit an item: a new content version. Voids the item's approval (EV-3)."""
     item = await service.get_item(session, principal.organisation_id, item_id, for_update=True)
     await service.edit_content(rt, session, item, body.content, principal.actor)
-    return await service.item_response(session, item)
+    return await service.item_response(session, item, rt.clock.now())
 
 
 @router.post("/items/{item_id}/approve", response_model=ItemResponse)
@@ -62,7 +62,8 @@ async def approve_item(
     actor: StaffActorDep,
 ) -> ItemResponse:
     """Approve the item's current content. `content_hash` and `facts_version` must be the ones
-    the approver saw."""
+    the approver saw. An item whose slot has passed is a `409 slot_passed` unless `publish_now`
+    is set."""
     item = await service.get_item(session, principal.organisation_id, item_id, for_update=True)
     await approvals.approve(
         rt,
@@ -71,5 +72,6 @@ async def approve_item(
         content_hash=body.content_hash,
         facts_version=body.facts_version,
         actor=actor,
+        publish_now=body.publish_now,
     )
-    return await service.item_response(session, item)
+    return await service.item_response(session, item, rt.clock.now())
