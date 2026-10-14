@@ -16,7 +16,7 @@ from pydantic import (
 )
 
 from promotor.schemas.common import AwareDatetimeField, WebUrl
-from promotor.schemas.enums import ItemKind, Platform
+from promotor.schemas.enums import ItemKind, Locale, Platform
 
 Sha256 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
 _Text = Annotated[str, StringConstraints(min_length=1, max_length=20_000)]
@@ -61,14 +61,18 @@ class LandingContent(_Content):
     template_version: Annotated[str, StringConstraints(min_length=1, max_length=50)]
     # None for template version 1, whose page shows no facts.
     facts: LandingFacts | None = None
+    # The language of the page's fixed text. None before template version 3, whose pages are
+    # English (architecture §5, §12).
+    locale: Locale | None = None
 
     @model_serializer(mode="wrap")
-    def _without_absent_facts(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        # Content of template version 1 was stored and hashed before `facts` was a field: it
-        # keeps the form it had, so an unchanged edit of it is still no change.
+    def _without_absent_fields(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        # Content of an older template version was stored and hashed before `facts` or `locale`
+        # was a field: it keeps the form it had, so an unchanged edit of it is still no change.
         data: dict[str, Any] = handler(self)
-        if data.get("facts") is None:
-            data.pop("facts", None)
+        for name in ("facts", "locale"):
+            if data.get(name) is None:
+                data.pop(name, None)
         return data
 
 
@@ -79,7 +83,7 @@ class PosterContent(_Content):
 
 
 # What staff may change through `PUT /items/{id}/content`. `poster_sha256`,
-# `template_version` and `facts` are set by promo-tor, never by the caller.
+# `template_version`, `facts` and `locale` are set by promo-tor, never by the caller.
 class XPostEdit(_Content):
     text: _Text
 

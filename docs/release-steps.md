@@ -64,6 +64,28 @@ console.
 - [ ] **efimera-ticket (#133):** send the connections page as `return_url` in the start call,
   and show the result codes with the messages of `deployment.md` §6.5.
 
+### #73 — Show the fixed text of the public pages in Spanish (merged <YYYY-MM-DD>)
+
+Why: the fixed text of a landing page and the "ended" and "cancelled" pages are now in the
+language of the organisation (inertialabsxyz/promo-tor#58, `deployment.md` §7). Each organisation
+starts as English, so Efímera's pages stay English until its organisations are set to `es`.
+
+- [ ] **Operator:** release the api. The release command applies migration `0003`
+  (`organisations.locale`). `fly deploy --ha=false` (`deployment.md` §9.3)
+- [ ] **Operator:** then release the console, so that the preview shows the language of the
+  page. `fly deploy -c fly.console.toml --ha=false` (`deployment.md` §10.4)
+- [ ] **Operator:** set the test organisation and the production organisation of Efímera to
+  Spanish, before the first real campaign is made (`deployment.md` §7):
+  `fly ssh console -g api -C "python -m promotor.admin set-locale --org <organisation id> --locale es"`
+- [ ] **Operator:** for each landing item that was made before this step and is not published,
+  regenerate the landing asset, so that it gets the Spanish text.
+- [ ] **Operator:** publish one test page for a Spanish event, and look at it on a laptop and on
+  a telephone: the date, the ticket link and the `lang` of the page are Spanish. Cancel the event
+  and look at the "cancelled" page.
+- [ ] **efimera-ticket (#79):** the preview of a landing page shows the date as
+  `lunes, 26 de octubre de 2026, 19:00` and the ticket link as `Comprar entradas`, from the
+  `locale` of the landing content (`es` or `en`; architecture §12).
+
 ---
 
 ## Done

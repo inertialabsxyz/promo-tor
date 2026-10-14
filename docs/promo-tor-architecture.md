@@ -86,7 +86,7 @@ src/promotor/
   hashing.py                canonical JSON + content_hash (§5)              A.1  frozen
   observability.py          logging setup, secret redaction, metrics (§16)  A.1
   auth.py                   API-key auth, webhook signing/verification      A.1
-  admin.py                  CLI: create organisation, issue API key         A.1
+  admin.py                  CLI: organisations, API keys, language          A.1
   worker.py                 tick loop over PERIODIC_TASKS (§10.4)           A.1  frozen
   schemas/                  Pydantic request/response models (§7)           A.1  frozen
   db/models.py, session.py  SQLAlchemy models (§4)                          A.1  frozen
@@ -205,7 +205,7 @@ columns hold `MultiFernet` ciphertext.
 
 | Table | Key columns | Purpose |
 |---|---|---|
-| `organisations` | name, host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3 |
+| `organisations` | name, locale (`en`, `es`), host_webhook_url, host_webhook_secret_enc, inbound_webhook_secret_enc | D3, FR-8 |
 | `api_keys` | organisation_id, key_hash, label, revoked_at | API auth; only the hash is stored |
 | `events` | organisation_id, host_event_ref (unique per org), payload (jsonb), status (`active`, `sold_out`, `cancelled`), facts_version (int) | D4 |
 | `campaigns` | organisation_id, event_id, status (`active`, `cancelled`), email_list_id, options (jsonb), created_by, kill_switch_at | FR-1, FR-12 |
@@ -245,7 +245,7 @@ No table has a column for a recipient's name, address or any other personal data
 | social, X | `text` |
 | social, Instagram | `text`, `poster_sha256` |
 | email | `subject`, `body_html` |
-| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version`, `facts` (template version 2 and later) |
+| landing | `meta_title`, `meta_description`, `body_html`, `json_ld`, `poster_sha256`, `template_version`, `facts` (template version 2 and later), `locale` (template version 3 and later) |
 | poster (asset, not publishable) | `sha256`, `content_type`, `template_id` |
 
 - **Hash.** `content_hash = sha256(canonical_json(content))`, where canonical JSON is UTF-8,
@@ -263,6 +263,14 @@ No table has a column for a recipient's name, address or any other personal data
   version on an edit or a proposal. When one of the four changes, each unpublished landing
   item gets a `derived` version with the new `facts` (§8.1). Content of template version 1
   has no `facts` key, so its hash is the same as before.
+- **Landing language.** The fixed text of the page — the date, the label of the ticket link and
+  the `lang` of the page — is in the language of the organisation (`organisations.locale`, §12).
+  promo-tor copies it into the content as `locale`, so the hash covers it: the same content and
+  the same `locale` give the same bytes. promo-tor sets `locale`, never the caller: from the
+  organisation when the content comes from promo-kit, carried over from the current version on
+  an edit, a proposal or a `derived` version. Thus a change of the organisation's language
+  applies to new content only, and it is not a tracked fact. Content of template versions 1
+  and 2 has no `locale` key, so its hash is the same as before.
 - **Approval.** The approve call must carry the `content_hash` and the `facts_version` the
   approver saw; every item response gives both. It is rejected with `409` if that is not the
   item's current hash, or not the event's current facts version — so a screen that predates a
@@ -636,8 +644,21 @@ class ChannelAdapter(Protocol):
     carries, with English names from a table in `hosting/landing.py`, not from the locale of
     the process. The label of the link is `Get tickets`. The venue and the price are the
     host's text, unchanged.
+  - **Version 3** (FR-8; inertialabsxyz/promo-tor#58) has the layout of version 2, in the
+    language of the content's `locale` (§5). The `html` element has `lang`. The fixed text comes
+    from a table in `hosting/landing.py`, not from the locale of the process:
+
+    | `locale` | Date | Ticket link | "Cancelled" page | "Ended" page |
+    |---|---|---|---|---|
+    | `en` | `Saturday 1 August 2026, 20:00` | `Get tickets` | `This event has been cancelled.` | `This event has ended.` |
+    | `es` | `sábado, 1 de agosto de 2026, 20:00` | `Comprar entradas` | `Este evento se ha cancelado.` | `Este evento ha terminado.` |
+
   - The "ended" and "cancelled" pages have a title and one sentence, with no poster and no
-    facts. They keep their version 1 templates.
+    facts. They are not approved, so they are made when they replace a page: with their
+    version 2 templates, in the language that the organisation has at that time, and with
+    `lang` on the `html` element.
+- **Language of the organisation.** `organisations.locale` is `en` (the default) or `es`. The
+  admin command sets it (`create-org --locale`, `set-locale`; §19 item 10).
 - **Sanitising.** `body_html` is sanitised with `nh3` against an allow-list of
   tags, attributes and URL schemes fixed in `hosting/landing.py`; the JSON-LD is written with
   sorted keys and with `<`, `>` and `&` escaped, so it cannot end its `<script>` element. The
@@ -1067,7 +1088,7 @@ These go beyond what the requirements state. Each is built as described unless c
    in §15; item 10 is the sales payload in §14.1; item 11 is the host webhook in §8.2.
 10. **Organisations and API keys are created with a CLI** (`promotor.admin`) in Phase A;
     self-service onboarding is Phase B. The same CLI generates an organisation's two webhook
-    signing secrets and sets its webhook URL.
+    signing secrets, sets its webhook URL and sets its language (§12).
 11. **The kill switch also expires open proposals** for the affected campaigns, including
     proposals for a new post that has no item yet (§14.4). FR-17 says proposals expire when
     "its items are cancelled"; this is the reading used.
@@ -1265,7 +1286,8 @@ These go beyond what the requirements state. Each is built as described unless c
     inertialabsxyz/promo-tor#43). promo-tor copies the date, the venue, the price and the
     ticket address into the landing content (§5), and template version 2 puts them on the first
     screen. The date format and the `Get tickets` label are fixed English text of the template.
-    Another language is a new template version.
+    Another language is a new template version: version 3 writes this text in the language of
+    the organisation (§19 item 71).
 64. **The heading stays in `body_html`** (§12). promo-kit writes the title as the first heading
     of the body, and the poster shows it too. The page keeps the text heading: a screen reader,
     a search engine and a visitor whose image does not load need it. Thus the facts list is
@@ -1275,9 +1297,10 @@ These go beyond what the requirements state. Each is built as described unless c
     `offers.url` of the JSON-LD — is an issue in its own repository.
 66. **Content of template version 1 stays on version 1 until it is regenerated** (§12). An
     unpublished page of an older campaign keeps its look through edits and proposals. Staff
-    get version 2 for it with a regeneration of the landing asset.
+    get the newest version for it with a regeneration of the landing asset.
 67. **The "ended" and "cancelled" pages keep their first look** (§12). They have no poster and
-    no facts, so the new layout gives them nothing.
+    no facts, so the new layout gives them nothing. Their version 2 templates change only the
+    language (§19 item 71).
 68. **promo-tor writes the unsubscribe link** (§5; decided in inertialabsxyz/promo-tor#50,
     option (b)). promo-kit's email template has the placeholder as text, so promo-tor adds the
     link and its text, which staff do not see at approval. This is the one text that a mapping
@@ -1295,6 +1318,15 @@ These go beyond what the requirements state. Each is built as described unless c
     organisation needs an API to change it. One deployment serves the hosts that its operator
     knows, so one list is sufficient. Add a list for each organisation if one deployment serves
     hosts on different origins.
+71. **The fixed text of the public pages is in the language of the organisation** (§5, §12;
+    decided in inertialabsxyz/promo-tor#58). The event has no language, in the ticket system or
+    in promo-tor, and Efímera has one language for its public, so the language is one setting
+    for each organisation: `en` or `es`. A language for each event is not necessary now. It is
+    not a tracked fact: a change applies to new landing content only, and an unpublished page
+    gets the new language with a regeneration of the landing asset. The "ended" and "cancelled"
+    pages are not approved, so they use the language that the organisation has when they are
+    made. The text that promo-kit writes is in the language of the event's description, and is
+    not part of this rule.
 
 ---
 
@@ -1366,7 +1398,9 @@ console has every function that a full campaign needs, and plain pages are suffi
   from its own poster route, then the `facts` of the content when it has them, then
   `body_html` in a frame that runs no script, then the ticket address, in the order of the
   published page (§12). The facts are shown as the content holds them, not in the format of
-  the template; only the date is shown as a date for people (§20.7). It does not render the
+  the template; only the date is shown as a date for people (§20.7). Content of template version
+  3 and later also shows its language (`Spanish (es)`): the fixed text of the published page is
+  in that language (§12). It does not render the
   page template, and the api has no preview call (EV-15). The page says that it is a preview of the structure, and, after the item is
   published, it has a link to the published page.
 - **Accepting a proposal.** The same rule applies: the accept form carries the

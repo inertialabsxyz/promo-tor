@@ -184,7 +184,7 @@ async def _with_template_version_1(
     client: httpx.AsyncClient, org: Org, rt: Runtime, landing: dict[str, Any]
 ) -> dict[str, Any]:
     """The landing item with content as it was stored before template version 2."""
-    content = {k: v for k, v in landing["content"].items() if k != "facts"}
+    content = {k: v for k, v in landing["content"].items() if k not in ("facts", "locale")}
     async with session_scope(rt.sessionmaker) as session:
         item = await session.get_one(CampaignItem, uuid.UUID(landing["id"]))
         await campaigns.add_version(
@@ -207,7 +207,8 @@ async def test_regenerated_landing_content_has_the_newest_template_and_the_facts
     response = await _regenerate(client, org, campaign, "landing")
     assert response.status_code == 200
     content = find_item(response.json(), "landing")["content"]
-    assert content["template_version"] == "2"
+    assert content["template_version"] == "3"
+    assert content["locale"] == "en"
     assert content["facts"] == {
         "event_date": "2026-12-01T19:30:00+01:00",
         "venue": "The Courtyard",

@@ -216,5 +216,12 @@ class LandingExpiryAction(StrEnum):
     REMOVE = "remove"
 
 
+class Locale(StrEnum):
+    """The language of the fixed text of an organisation's public pages (architecture §12)."""
+
+    EN = "en"
+    ES = "es"
+
+
 # The event facts whose change voids dependent approvals (architecture §5, D4).
 TRACKED_FACTS: tuple[str, ...] = ("title", "eventDate", "venue", "price", "ticketUrl")

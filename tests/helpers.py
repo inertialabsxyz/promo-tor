@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from promotor import admin
+from promotor.db.models import Organisation
 from promotor.db.session import session_scope
 from promotor.runtime import Runtime
 from tests.fakes import host as fake_host
@@ -36,6 +37,12 @@ async def make_org(rt: Runtime, name: str = "Test centre") -> Org:
         inbound_secret=secrets["inbound_webhook_secret"],
         host_secret=secrets["host_webhook_secret"],
     )
+
+
+async def set_locale(rt: Runtime, org: Org, locale: str) -> None:
+    """Set the language of the organisation's public pages, as `admin set-locale` does."""
+    async with session_scope(rt.sessionmaker) as session:
+        (await session.get_one(Organisation, org.id)).locale = locale
 
 
 def find_item(

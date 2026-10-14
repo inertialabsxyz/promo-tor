@@ -142,3 +142,35 @@ def test_the_cli_needs_a_command_and_a_name() -> None:
     for argv in ([], ["create-org"], ["issue-key", "--org", "not-a-uuid"]):
         with pytest.raises(SystemExit):
             admin._parser().parse_args(argv)
+
+
+async def test_the_locale_of_an_organisation_is_english_unless_set(
+    cli: Runtime, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["create-org", "--name", "Centre", "--locale", "es"]
+    assert await admin._run(admin._parser().parse_args(args)) == 0
+    spanish = uuid.UUID(_field(capsys.readouterr().out, "organisation_id"))
+    assert await admin._run(admin._parser().parse_args(["create-org", "--name", "Other"])) == 0
+    english = uuid.UUID(_field(capsys.readouterr().out, "organisation_id"))
+
+    async with cli.sessionmaker() as session:
+        assert (await session.get_one(Organisation, spanish)).locale == "es"
+        assert (await session.get_one(Organisation, english)).locale == "en"
+
+
+async def test_set_locale_changes_the_language_of_the_public_pages(
+    cli: Runtime, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert await admin._run(admin._parser().parse_args(["create-org", "--name", "Centre"])) == 0
+    organisation_id = _field(capsys.readouterr().out, "organisation_id")
+
+    args = ["set-locale", "--org", organisation_id, "--locale", "es"]
+    assert await admin._run(admin._parser().parse_args(args)) == 0
+    assert _field(capsys.readouterr().out, "locale") == "es"
+    async with cli.sessionmaker() as session:
+        assert (await session.get_one(Organisation, uuid.UUID(organisation_id))).locale == "es"
+
+
+def test_set_locale_refuses_a_language_with_no_text() -> None:
+    with pytest.raises(SystemExit):
+        admin._parser().parse_args(["set-locale", "--org", str(uuid.uuid4()), "--locale", "fr"])

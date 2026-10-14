@@ -23,7 +23,15 @@ from promotor.audit import service as audit
 from promotor.auth import Actor
 from promotor.campaigns import lifecycle
 from promotor.channels import registry
-from promotor.db.models import Approval, Blob, Campaign, CampaignItem, ContentVersion, Event
+from promotor.db.models import (
+    Approval,
+    Blob,
+    Campaign,
+    CampaignItem,
+    ContentVersion,
+    Event,
+    Organisation,
+)
 from promotor.events import service as events
 from promotor.hosting.landing import FACT_FIELDS, TEMPLATE_VERSION, facts_of
 from promotor.promokit.client import (
@@ -315,10 +323,11 @@ def email_content(asset: EmailAsset) -> dict[str, Any]:
 
 
 def landing_content(
-    asset: LandingAsset, poster_sha256: str | None, event: Mapping[str, Any]
+    asset: LandingAsset, poster_sha256: str | None, event: Mapping[str, Any], locale: str
 ) -> dict[str, Any]:
     """New landing content: promo-kit's text, with the fields that promo-tor sets (architecture
-    §5). `event` is the event payload that the page shows the facts of."""
+    §5). `event` is the event payload that the page shows the facts of; `locale` is the language
+    of the organisation."""
     return {
         "meta_title": asset.metaTitle,
         "meta_description": asset.metaDescription,
@@ -327,7 +336,13 @@ def landing_content(
         "poster_sha256": poster_sha256,
         "template_version": TEMPLATE_VERSION,
         "facts": facts_of(event),
+        "locale": locale,
     }
+
+
+async def organisation_locale(session: AsyncSession, organisation_id: uuid.UUID) -> str:
+    """The language of the organisation's public pages (architecture §12)."""
+    return (await session.get_one(Organisation, organisation_id)).locale
 
 
 async def poster_sha256(session: AsyncSession, campaign_id: uuid.UUID) -> str | None:
@@ -443,7 +458,12 @@ async def create_campaign(
             None,
             None,
             ok=kit.assets.landing.status == "ok",
-            content=landing_content(kit.assets.landing, sha256, event.payload),
+            content=landing_content(
+                kit.assets.landing,
+                sha256,
+                event.payload,
+                await organisation_locale(session, organisation_id),
+            ),
             error=kit.assets.landing.message,
             actor=actor,
         )
@@ -622,17 +642,22 @@ async def edit_content(
 async def _landing_set_fields(
     session: AsyncSession, item: CampaignItem, current: ContentVersion | None
 ) -> dict[str, Any]:
-    """`template_version` and `facts` of a landing edit. Set by promo-tor, never by the caller:
-    carried over from the current version, or as new content gets them (architecture §5, §12)."""
+    """`template_version`, `facts` and `locale` of a landing edit. Set by promo-tor, never by the
+    caller: carried over from the current version, or as new content gets them (architecture §5,
+    §12)."""
     if current is not None:
         return {
             name: current.content[name]
-            for name in ("template_version", "facts")
+            for name in ("template_version", "facts", "locale")
             if name in current.content
         }
     campaign = await session.get_one(Campaign, item.campaign_id)
     event = await session.get_one(Event, campaign.event_id)
-    return {"template_version": TEMPLATE_VERSION, "facts": facts_of(event.payload)}
+    return {
+        "template_version": TEMPLATE_VERSION,
+        "facts": facts_of(event.payload),
+        "locale": await organisation_locale(session, campaign.organisation_id),
+    }
 
 
 async def _audit_content_change(
@@ -797,8 +822,9 @@ async def _apply_regenerated(
         for item in targets:
             await new_version(item, email_content(result))
     else:
+        locale = await organisation_locale(session, campaign.organisation_id)
         for item in targets:
-            await new_version(item, landing_content(result, sha256_now, event.payload))
+            await new_version(item, landing_content(result, sha256_now, event.payload, locale))
     return changed
 
 
